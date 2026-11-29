@@ -2064,7 +2064,12 @@
           "noEnv": {
             "type": "boolean",
             "default": false,
-            "description": "Create a sandbox with none of the secrets attached to your account (no environment variables, secret files, or credentials), confined to itself so it cannot act on your account or other sandboxes. For sandboxes you give to your own users. SSH, SCP, desktop, snapshots, and public URLs still work; pass `env` to give the sandbox a secret of its own. A fork of a no-env sandbox is always no-env. Equivalent to attaching an environment marked \"safe for third parties\"."
+            "description": "Create a sandbox with none of the secrets attached to your account (no environment variables, secret files, or credentials), confined to itself so it cannot act on your account or other sandboxes. For sandboxes you give to your own users. SSH, SCP, desktop, snapshots, and public URLs still work; pass `env` to give the sandbox a secret of its own. A fork of a no-env sandbox is always no-env. Equivalent to attaching an environment marked \"safe for third parties\". With `from`, the sandbox also gets none of the per-sandbox env saved with the snapshot (only `env` of this request), and third-party credential files are removed from its disk (see `keepFiles`)."
+          },
+          "keepFiles": {
+            "type": "boolean",
+            "default": false,
+            "description": "Only with `from` and `noEnv: true`. Keep the third-party credential files that the saved snapshot holds (for example `~/.aws/credentials`, the tokens in `~/.npmrc`, `~/.netrc`, Docker logins, Google Cloud credentials). Without it, they are removed before the sandbox is reachable. Ignored for a share code of another account: those files are always removed."
           },
           "snapshots": {
             "type": "boolean",
@@ -2161,7 +2166,7 @@
           },
           "from": {
             "type": "string",
-            "description": "Create the sandbox from a saved snapshot (saved with `POST /saved-snapshots`, or `boat snapshot <id> <name>` in the CLI). The sandbox starts from that exact frozen state. Omitting `type` inherits the type the snapshot was saved from; env and no-env inherit from the snapshot's source sandbox unless the request passes its own, with the same rules as forking. Also accepts a share code (`bsh_...`) that another account made with `POST /saved-snapshots/{name}/shares`. The new sandbox lives in and is billed to your account. It does not get the owner's per-sandbox env; your own environment applies normally. A wrong or revoked code returns `404 snapshot_not_found`."
+            "description": "Create the sandbox from a saved snapshot (saved with `POST /saved-snapshots`, or `boat snapshot <id> <name>` in the CLI). The sandbox starts from that exact frozen state. Omitting `type` inherits the type the snapshot was saved from; env and no-env inherit from the snapshot's source sandbox unless the request passes its own, with the same rules as forking. A request with `noEnv: true` does not inherit the env: the sandbox gets only the `env` of this request. Also accepts a share code (`bsh_...`) that another account made with `POST /saved-snapshots/{name}/shares`. The new sandbox lives in and is billed to your account. It does not get the owner's per-sandbox env; your own environment applies normally. A wrong or revoked code returns `404 snapshot_not_found`."
           }
         },
         "examples": [
@@ -2256,7 +2261,12 @@
           },
           "noEnv": {
             "type": "boolean",
-            "description": "Resume into a no-env sandbox: withhold account secrets and scrub inherited owner secrets from the restored snapshot before the sandbox is exposed. One-way; once a sandbox is resumed as no-env it stays no-env on later resumes."
+            "description": "Resume into a no-env sandbox: withhold account secrets and scrub inherited owner secrets from the restored snapshot before the sandbox is exposed. One-way; once a sandbox is resumed as no-env it stays no-env on later resumes. The resume that makes the sandbox no-env also drops its per-sandbox env (only `env` of this request is kept) and removes third-party credential files from its disk (see `keepFiles`). On a sandbox that is already no-env, it changes nothing."
+          },
+          "keepFiles": {
+            "type": "boolean",
+            "default": false,
+            "description": "Only with `noEnv: true`. Keep the third-party credential files on the disk (for example `~/.aws/credentials`, the tokens in `~/.npmrc`, `~/.netrc`, Docker logins, Google Cloud credentials). Without it, the resume that makes the sandbox no-env removes them before the sandbox is reachable."
           },
           "ttlSeconds": {
             "oneOf": [
@@ -2791,6 +2801,11 @@
             "examples": [
               "customer-demos"
             ]
+          },
+          "safeForThirdParties": {
+            "type": "boolean",
+            "default": true,
+            "description": "When true or omitted, the new environment passes nothing of yours into its sandboxes (no GitHub access, no secrets, no credentials). Send false to pass them."
           }
         }
       },
@@ -3272,7 +3287,7 @@
               "boolean",
               "null"
             ],
-            "description": "True when this sandbox reaches the boat API only as itself, with the credentials boat put in it. boat refuses every other key, sign-in or session from inside it with 403 `sandbox_bound`. Every sandbox that starts restricted is bound. False on a running sandbox that you restricted while it ran: its next start binds it. Null while the sandbox has no machine, or while boat prepares one."
+            "description": "True when this sandbox reaches the boat API only as itself, with the credentials boat put in it. boat refuses every other key, sign-in or session from inside it with 403 `sandbox_bound`. Every sandbox that starts restricted is bound, and boat binds a running sandbox when it gets `deny` or `allow`. False on a running sandbox that boat could not bind while it ran (it started before this feature): its next start binds it. Null while the sandbox has no machine, or while boat prepares one."
           },
           "source": {
             "type": "string",
@@ -5526,6 +5541,10 @@
             "type": "boolean",
             "description": "True when part of the output is not kept: the sandbox cut the output of a waiting command at 8 MiB, or the account wrote more than 10 MiB (compressed) of command output, or of process output, in one hour."
           },
+          "repeatCount": {
+            "type": "integer",
+            "description": "Mode `process` only. How many more times the same short process ran in the same hour with the same command, exit code and output. Those runs have no record of their own. Only when the request has `include=repeatCount`."
+          },
           "startedAt": {
             "type": "string",
             "format": "date-time"
@@ -6284,7 +6303,7 @@
           "defaultTtl": {
             "type": "string",
             "examples": [
-              "90d"
+              "30d"
             ]
           },
           "maxTtl": {
@@ -10343,7 +10362,7 @@
                             "account.read"
                           ]
                         },
-                        "defaultTtl": "90d",
+                        "defaultTtl": "30d",
                         "maxTtl": "365d",
                         "scopedCreationEnabled": true
                       }
@@ -10368,7 +10387,7 @@
           "Boat"
         ],
         "summary": "Create a scoped API key",
-        "description": "Creates a scoped, expiring API key. Requires a dashboard/CLI session or an admin-scoped token. The secret is returned once. At least one of preset, actions, sandboxIds, or environmentIds is required. Full account access requires an explicit admin preset. An unknown field is a 400, so a misspelled scope never creates a full-access key. An empty sandboxIds or environmentIds list is a 400 for the same reason. environmentIds takes your own environments and the org environments you can use. This dedicated path returns a typed 503 until scoped credential creation is activated.",
+        "description": "Creates a scoped, expiring API key. Requires a dashboard/CLI session or an admin-scoped token. The secret is returned once. One of preset or actions is required, also when sandboxIds or environmentIds limits the key. A limit says where the key works, not what it can do. Without one, the answer is a 400. Full account access requires an explicit admin preset. Without ttl, the key expires after 30 days. An unknown field is a 400, so a misspelled scope never creates a full-access key. An empty sandboxIds or environmentIds list is a 400 for the same reason. environmentIds takes your own environments and the org environments you can use. This dedicated path returns a typed 503 until scoped credential creation is activated.",
         "operationId": "createScopedApiKey",
         "requestBody": {
           "required": true,
@@ -10392,26 +10411,6 @@
                         "minItems": 1
                       }
                     }
-                  },
-                  {
-                    "required": [
-                      "sandboxIds"
-                    ],
-                    "properties": {
-                      "sandboxIds": {
-                        "minItems": 1
-                      }
-                    }
-                  },
-                  {
-                    "required": [
-                      "environmentIds"
-                    ],
-                    "properties": {
-                      "environmentIds": {
-                        "minItems": 1
-                      }
-                    }
                   }
                 ],
                 "properties": {
@@ -10420,9 +10419,9 @@
                   },
                   "ttl": {
                     "type": "string",
-                    "description": "Duration such as 90d, 24h, or seconds, up to 365d; or `never` for a key that works until revoked. Default 90d.",
+                    "description": "Duration such as 30d, 24h, or seconds, up to 365d; or `never` for a key that works until revoked. Default 30d.",
                     "examples": [
-                      "90d",
+                      "30d",
                       "never"
                     ]
                   },
@@ -12370,7 +12369,7 @@
           "Boat"
         ],
         "summary": "Create a sandbox environment",
-        "description": "Create a new named environment. It starts on version 1 with all fine-grained flags on and `safeForThirdParties` off.",
+        "description": "Create a new named environment. It starts on version 1 with `safeForThirdParties` on, so nothing of yours goes into its sandboxes. Send `safeForThirdParties` false to pass your GitHub access, secrets and credentials.",
         "operationId": "createEnvironment",
         "parameters": [
           {
@@ -13318,7 +13317,7 @@
           "Boat"
         ],
         "summary": "Share sandbox with the organization",
-        "description": "Let every member of the organization that pays for this sandbox use it.\n\nA sandbox that holds none of your personal logins is shared at once.\n\nA sandbox that holds them: your personal logins (GitHub token, Claude and Codex logins,\nenvironment secrets, the sandbox's own CLI key) are never pushed to it again and are\nwiped off its disk at its next start, so a teammate never acts as you. Files you wrote\nstay. The wipe is one-way: the sandbox stays like a `noEnv` sandbox from then on. A\nrunning sandbox stays `view` for the organization until you stop and resume it\n(`restartRequired`): its running programs hold your logins in memory.\n\nTeammates never read history recorded before the share.\n\nOnly the person who created the sandbox can share it, and only a sandbox billed to\nan organization. Sharing an already shared sandbox is a no-op. Undo with\n`POST /sandboxes/{sandboxId}/unshare`.\n",
+        "description": "Let every member of the organization that pays for this sandbox use it.\n\nA sandbox that holds none of your personal logins is shared at once.\n\nA sandbox that holds them: your personal logins (GitHub token, Claude and Codex logins,\nenvironment secrets, the sandbox's own CLI key) are never pushed to it again and are\nwiped off its disk at its next start, so a teammate never acts as you. The same start\ndrops its per-sandbox variables and removes third-party credentials from its home\n(for example `~/.aws/credentials`, the tokens in `~/.npmrc`, `~/.netrc`, Docker logins,\nGoogle Cloud credentials). Other files you wrote stay. The wipe is one-way: the sandbox stays like a `noEnv` sandbox from then on. A\nrunning sandbox stays `view` for the organization until you stop and resume it\n(`restartRequired`): its running programs hold your logins in memory.\n\nTeammates never read history recorded before the share.\n\nOnly the person who created the sandbox can share it, and only a sandbox billed to\nan organization. Sharing an already shared sandbox is a no-op. Undo with\n`POST /sandboxes/{sandboxId}/unshare`.\n",
         "operationId": "share",
         "parameters": [
           {
@@ -13615,7 +13614,7 @@
                     "additionalProperties": {
                       "type": "string"
                     },
-                    "description": "Replaces the env the fork would otherwise inherit from the source sandbox. Same validation rules as `CreateSandboxRequest.env`."
+                    "description": "Replaces the env the fork would otherwise inherit from the source sandbox. With `noEnv: true` the fork inherits none, so this is all it gets. Same validation rules as `CreateSandboxRequest.env`."
                   },
                   "environment": {
                     "type": "string",
@@ -13627,7 +13626,12 @@
                   },
                   "noEnv": {
                     "type": "boolean",
-                    "description": "Make the fork no-env (see `CreateSandboxRequest.noEnv`). A fork of a no-env sandbox is always no-env regardless of this field."
+                    "description": "Make the fork no-env (see `CreateSandboxRequest.noEnv`). A fork of a no-env sandbox is always no-env regardless of this field. With `true`, the fork does not inherit the per-sandbox env of the source (it gets only `env` of this request), and third-party credential files are removed from its disk (see `keepFiles`)."
+                  },
+                  "keepFiles": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Only with `noEnv: true`. Keep the third-party credential files that the fork copies from the source (for example `~/.aws/credentials`, the tokens in `~/.npmrc`, `~/.netrc`, Docker logins, Google Cloud credentials). Without it, they are removed before the fork is reachable."
                   },
                   "type": {
                     "type": "string",
@@ -15031,6 +15035,17 @@
               ]
             },
             "description": "Only commands whose command line contains this text, in any case."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "repeatCount"
+              ]
+            },
+            "description": "`repeatCount`: add `repeatCount` to each record."
           },
           {
             "name": "limit",
