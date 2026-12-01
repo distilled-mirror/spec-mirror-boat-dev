@@ -5002,6 +5002,21 @@
             "type": "string",
             "description": "Relative working directory inside the sandbox work directory."
           },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Variables for this command only. Not saved in the command history. Maximum 32 KB and 1,000 variables."
+          },
+          "stdin": {
+            "type": "string",
+            "description": "Text that the command reads on its standard input. Not saved in the command history. Maximum 5 MB."
+          },
+          "user": {
+            "type": "string",
+            "description": "Linux user that runs the command, for example root. Default: the sandbox user."
+          },
           "timeoutSeconds": {
             "type": "integer",
             "minimum": 1,
