@@ -15020,7 +15020,7 @@
           "Boat"
         ],
         "summary": "List the command and process history",
-        "description": "Every command run through `POST /sandboxes/{sandboxId}/commands` in the last 7 days, and every other process that wrote to its stdout/stderr in the last 72 hours (mode `process`), newest first. Works while the sandbox is stopped.",
+        "description": "Every command run through `POST /sandboxes/{sandboxId}/commands` in the last 7 days, and every other process that wrote to its stdout/stderr in the last 72 hours (mode `process`). Newest first, by `startedAt`. Works while the sandbox is stopped.",
         "operationId": "commandHistory",
         "parameters": [
           {
@@ -15049,7 +15049,7 @@
                 "npm run"
               ]
             },
-            "description": "Only commands whose command line contains this text, in any case."
+            "description": "Only commands whose command line contains this text, in any case. A search can read the whole history. On a busy sandbox, add `startedAfter`."
           },
           {
             "name": "include",
@@ -15079,6 +15079,15 @@
               "type": "string"
             },
             "description": "The `nextCursor` of the previous page."
+          },
+          {
+            "name": "startedAfter",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only records whose `startedAt` is at or after this ISO 8601 time, for example `2026-12-01T10:00:00Z`. Send it again with each `cursor`."
           }
         ],
         "responses": {
@@ -16747,7 +16756,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Path has no downloadable bytes, one of `legacy_snapshot` (pre-inventory snapshot), `snapshot_not_indexed` (content captured before the indexed snapshot format; take a new snapshot or use the download bundle), `base_image_file` (stock image file, not stored in snapshots), or `is_symlink` (request the symlink's target instead).",
+            "description": "Path has no downloadable bytes, one of `legacy_snapshot` (pre-inventory snapshot), `snapshot_not_indexed` (content captured before the indexed snapshot format; take a new snapshot or use the download bundle), `base_image_file` (stock image file, not stored in snapshots), `inventory_too_large` (the snapshot holds too many files for per-file downloads; use the download bundle), or `is_symlink` (request the symlink's target instead).",
             "content": {
               "application/json": {
                 "schema": {
