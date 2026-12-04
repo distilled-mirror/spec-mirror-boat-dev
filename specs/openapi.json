@@ -5558,7 +5558,7 @@
           },
           "repeatCount": {
             "type": "integer",
-            "description": "Mode `process` only. How many more times the same short process ran in the same hour with the same command, exit code and output. Those runs have no record of their own. Only when the request has `include=repeatCount`."
+            "description": "Modes `process` and `sync`. How many more times the same command ran in the same hour with the same exit code and output (and, for `sync`, the same working directory). Those runs have no record of their own; the answer of a repeated `sync` command returns this record's `commandId`. Only when the request has `include=repeatCount`."
           },
           "startedAt": {
             "type": "string",
