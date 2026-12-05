@@ -2328,6 +2328,11 @@
             ],
             "description": "New auto-stop TTL. The deadline becomes now + `ttlSeconds`, so calling this again extends a running sandbox's life. `null` disables auto-stop."
           },
+          "extendOnly": {
+            "type": "boolean",
+            "default": false,
+            "description": "With `ttlSeconds`: the auto-stop only moves later, never earlier. A sandbox whose auto-stop is already later, or that has none, keeps it. Several scripts that keep one sandbox alive for their own work can each call this safely."
+          },
           "subdomain": {
             "type": "string",
             "minLength": 3,
@@ -13430,7 +13435,7 @@
           "Boat"
         ],
         "summary": "Recover a sandbox that stopped responding",
-        "description": "Power-cycle the machine of a sandbox that stopped answering. The disk is not\ntouched. The sandbox usually answers again within 1-2 minutes and then saves\nyour work by itself; `sandbox.recovered` fires when it does.\n\nRefused with `409`:\n- `sandbox_is_reachable`: the sandbox answers normally.\n- `too_soon`: a recover started less than 10 minutes ago.\n- `no_machine`: the sandbox has no machine. Resume it instead.\n- `recover_unsupported`: its machine cannot be power-cycled. Wait for it to\n  answer, or stop it with `{\"force\": true}` and resume it from its last\n  good snapshot. With no snapshot, a forced stop loses everything.\n- `reset_failed`: the power-cycle failed. Reply to the incident email.\n",
+        "description": "Bring back a sandbox that stopped answering. The call answers at once; the\nwork runs in the background. `sandbox.recovered` fires when it answers again.\n- Its machine runs: boat restarts the boat agent, then the machine if the\n  sandbox still does not answer after 2 minutes. The disk is kept.\n- Its machine is gone: boat moves the sandbox to a new machine from its last\n  snapshot. Anything written after that snapshot is lost. `message` gives\n  its time.\n\nRefused with `409`:\n- `sandbox_is_reachable`: the sandbox answers normally.\n- `too_soon`: a recover started less than 10 minutes ago.\n- `node_unreachable`: the server that holds its disk does not answer, so the\n  disk can come back. Wait, or stop it with `{\"force\": true}` and resume it\n  from its last snapshot.\n- `no_snapshot`: its machine is gone and it never completed a snapshot.\n  Contact support.\n- `no_machine`, `sandbox_stopped`: the sandbox is stopped or stopping. Resume it.\n- `sandbox_asleep`: the sandbox sleeps. Resume it.\n",
         "operationId": "recover",
         "parameters": [
           {
@@ -13439,7 +13444,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The power-cycle started.",
+            "description": "The recover started. `message` says what boat does and what is kept.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13485,12 +13490,12 @@
                   "ok": false,
                   "type": "sandbox.error",
                   "status": 409,
-                  "code": "recover_unsupported",
-                  "message": "This sandbox runs on a machine that cannot be power-cycled. Wait for it to answer again, or run `boat stop --force` to stop it with its last good snapshot (anything written after it is lost; with no snapshot, everything is lost), then resume it.",
+                  "code": "too_soon",
+                  "message": "A recover of this sandbox ran less than 10 minutes ago. Wait for it to finish.",
                   "requestId": "req_01HX...",
                   "error": {
-                    "code": "recover_unsupported",
-                    "message": "This sandbox runs on a machine that cannot be power-cycled. Wait for it to answer again, or run `boat stop --force` to stop it with its last good snapshot (anything written after it is lost; with no snapshot, everything is lost), then resume it.",
+                    "code": "too_soon",
+                    "message": "A recover of this sandbox ran less than 10 minutes ago. Wait for it to finish.",
                     "status": 409
                   }
                 }
@@ -13869,6 +13874,19 @@
             "description": "Only return events for this conversation id. Repeat the parameter (or comma-separate) for several. Omit to stream every conversation on the sandbox. See [Integrated agents](/integrated-agents)."
           },
           {
+            "name": "tools",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "names"
+              ],
+              "default": "full"
+            },
+            "description": "`names`: each record of `data.tools` holds only `use.id` and `use.name`, with no tool input and no result. Use it when you show no tool input or output: the answer is smaller and faster."
+          },
+          {
             "name": "If-None-Match",
             "in": "header",
             "schema": {
@@ -14021,6 +14039,19 @@
               "type": "string"
             },
             "description": "Only send events and text for this conversation id. Repeat the parameter (or comma-separate) for several. Omit to stream every conversation on the sandbox."
+          },
+          {
+            "name": "tools",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "names"
+              ],
+              "default": "full"
+            },
+            "description": "`names`: each record of `data.tools` holds only `use.id` and `use.name`, with no tool input and no result. Use it when you show no tool input or output: the answer is smaller and faster."
           },
           {
             "name": "promptId",
