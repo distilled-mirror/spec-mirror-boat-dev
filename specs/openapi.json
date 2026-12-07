@@ -159,6 +159,23 @@
         },
         "description": "Optional fields of the answer. `caller`: on a sandbox with an inbound list, the answer holds `caller.address` and `caller.listed`. Without it, the answer has the fields that it had before."
       },
+      "IncludeFeatures": {
+        "name": "include",
+        "in": "query",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "features"
+            ]
+          }
+        },
+        "description": "Optional fields of the answer. `features`: the answer holds `features`, each plan feature and whether this wallet has it. Without it, the answer has the fields that it had before."
+      },
       "SandboxId": {
         "name": "sandboxId",
         "in": "path",
@@ -460,7 +477,7 @@
           },
           "hydrated": {
             "type": "boolean",
-            "description": "True once every file of the sandbox's snapshot is on its disk. A resumed or forked sandbox is usable before that: its files keep copying in the background, and its docker volumes move onto the real disk near the end. Its docker containers start earlier; at that point their volume mounts move onto the real disk in place, without a restart. The `sandbox.hydrated` webhook fires at the same moment this turns true. A sandbox that restored nothing is hydrated from the start."
+            "description": "True once every file of the sandbox's snapshot is on its disk. A resumed or forked sandbox is usable before that: its files keep copying in the background, and its docker volumes move onto the real disk near the end. Its docker containers start earlier; at that point their volume mounts move onto the real disk in place, without a restart. The `sandbox.hydrated` webhook fires at the same moment this turns true. A sandbox that restored nothing is hydrated from the start. Information only: never wait for it. Run commands at `ready`. If your work needs `hydrated`, report it: the problem is on our side."
           },
           "hydratedAt": {
             "type": [
@@ -505,7 +522,7 @@
                       "integer",
                       "null"
                     ],
-                    "description": "entriesDone of entriesTotal, 0-99. Files you change during the restore are yours, not copied, so it can stop short of 99; `hydrated` is the end signal."
+                    "description": "entriesDone of entriesTotal, 0-99. Files you change during the restore are yours, not copied, so it can stop short of 99. Information only: never wait for it."
                   }
                 }
               }
@@ -860,9 +877,10 @@
               "pending",
               "failing",
               "completed",
-              "superseded"
+              "superseded",
+              "failed"
             ],
-            "description": "`pending`: accepted, the sandbox is archiving. `failing`: the last attempt failed (see `error`); it is retried automatically until the sandbox archives. Running commands or prompts does not cancel it. `completed`: the sandbox is archived. `superseded`: a resume ended it before it completed."
+            "description": "`pending`: accepted, the sandbox is archiving. `failing`: the last attempt failed (see `error`); it is retried automatically. Running commands or prompts does not cancel it. `completed`: the sandbox is archived. `superseded`: a resume ended it before it completed. `failed`: the stop was still failing 5 minutes after the request (or when the save attempt running then failed), so it ended (see `error`). The sandbox keeps running with all its data. `pending` and `failing` are not final. `completed`, `superseded` and `failed` are final."
           },
           "requestedAt": {
             "type": [
@@ -885,7 +903,7 @@
               "string",
               "null"
             ],
-            "description": "Why the last attempt failed, while `status` is `failing`. Otherwise null."
+            "description": "Why the last attempt failed, while `status` is `failing` or `failed`. Otherwise null."
           },
           "endedAt": {
             "type": [
@@ -893,11 +911,11 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the stop completed or was superseded."
+            "description": "When the stop completed, was superseded or failed."
           },
           "forced": {
             "type": "boolean",
-            "description": "True when a force (`--force`) ended this stop. The sandbox kept its last completed snapshot, and changes after it are discarded."
+            "description": "True from the moment a force (`--force`) is accepted for this stop. The sandbox keeps its last completed snapshot, and changes after it are discarded."
           }
         }
       },
@@ -1932,6 +1950,58 @@
               }
             }
           },
+          "features": {
+            "type": "array",
+            "description": "Only with `?include=features`: released clients refuse a field they do not know. Each plan feature, cheapest first, and whether this wallet has it. A request that needs a feature it does not have gets `403` with `error: plan_required`.",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "label",
+                "minPlanDollars",
+                "newAccountMinPlanDollars",
+                "available",
+                "kept"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "examples": [
+                    "networkControls"
+                  ],
+                  "description": "The feature, as `perk` names it in a `plan_required` answer."
+                },
+                "label": {
+                  "type": "string",
+                  "examples": [
+                    "network controls"
+                  ]
+                },
+                "minPlanDollars": {
+                  "type": "integer",
+                  "examples": [
+                    500
+                  ],
+                  "description": "The lowest plan price that gives this wallet the feature. Lower than `newAccountMinPlanDollars` for an account from before December 2026."
+                },
+                "newAccountMinPlanDollars": {
+                  "type": "integer",
+                  "examples": [
+                    500
+                  ],
+                  "description": "The lowest plan price for an account made today."
+                },
+                "available": {
+                  "type": "boolean",
+                  "description": "The wallet has the feature now."
+                },
+                "kept": {
+                  "type": "boolean",
+                  "description": "The wallet has the feature only because the account existed before December 2026."
+                }
+              }
+            }
+          },
           "giftLimit": {
             "type": [
               "object",
@@ -2022,7 +2092,7 @@
               "xlarge"
             ],
             "default": "default",
-            "description": "Machine size. `small` consumes machine time at half rate and `large` at twice the default rate (see the Billing guide). `xlarge` needs the $100/month plan or higher, or an account access grant from an administrator. Otherwise, create, resume and fork return 403 `machine_class_plan_required`. A fork inherits the source sandbox's type unless the fork request passes its own, and resume and fork can move a sandbox between sizes."
+            "description": "Machine size. `small` consumes machine time at half rate and `large` at twice the default rate (see the Billing guide). `large` needs the $100/month plan or higher and `xlarge` the $250/month plan or higher, unless an administrator granted access from an administrator. Otherwise, create, resume and fork return 403 `machine_class_plan_required`. A fork inherits the source sandbox's type unless the fork request passes its own, and resume and fork can move a sandbox between sizes."
           },
           "ttlSeconds": {
             "oneOf": [
@@ -2094,7 +2164,7 @@
             "minimum": 1,
             "maximum": 1000,
             "default": 1,
-            "description": "With `from`: create this many sandboxes from the saved snapshot in one request. Boat creates them together, which is faster than separate creates when you need many sandboxes at once. Start limits and the active-sandbox limit count every sandbox of the batch; if the batch does not fit, nothing is created. The answer lists all of them in `sandboxes` (and the first one in `sandbox`). Refused with 400 `count_requires_from` without `from`, and with 400 `count_with_fail_fast` together with `failFast`."
+            "description": "With `from`: create this many sandboxes from the saved snapshot in one request. Boat creates them together, which is faster than separate creates when you need many concurrent sandboxes. Start limits and the active-sandbox limit count every sandbox of the batch; if the batch does not fit, nothing is created. The answer lists all of them in `sandboxes` (and the first one in `sandbox`). Refused with 400 `count_requires_from` without `from`, and with 400 `count_with_fail_fast` together with `failFast`."
           },
           "setupScript": {
             "type": "string",
@@ -2242,7 +2312,7 @@
               "large",
               "xlarge"
             ],
-            "description": "Resume onto a different machine size. Omit to keep the sandbox's current type. `xlarge` needs the $100/month plan or higher, or an account access grant from an administrator (403 `machine_class_plan_required` otherwise). A resume already restores onto a fresh machine, so changing size costs nothing extra. Shrinking is rejected with `type_too_small` when the sandbox's data would not fit the smaller disk."
+            "description": "Resume onto a different machine size. Omit to keep the sandbox's current type. `large` needs the $100/month plan or higher and `xlarge` the $250/month plan or higher, unless an administrator granted access (403 `machine_class_plan_required` otherwise). A resume already restores onto a fresh machine, so changing size costs nothing extra. Shrinking is rejected with `type_too_small` when the sandbox's data would not fit the smaller disk."
           },
           "env": {
             "type": "object",
@@ -5686,11 +5756,38 @@
                 ]
               },
               "data": {
-                "type": "string"
+                "type": "string",
+                "description": "The output. Empty when `chunks` is set: the SDKs (customerKeyFetch, use_customer_key) open the chunks with your key and fill it."
               },
               "done": {
                 "type": "boolean",
                 "description": "True when the command ended and this read reached the end of the stream."
+              },
+              "chunks": {
+                "type": "array",
+                "description": "Only when the request has `include=chunks`. Sandbox owned by your customer key: the output as the sandbox sealed it, whole chunks in order. Each `data` is a `bk1.` value only your key opens. The first chunk may start before `offset`: skip `offset - chunks[0].offset` bytes of it. Without `include=chunks` such a read answers 409 `sealed_output`.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "offset",
+                    "rawBytes",
+                    "data"
+                  ],
+                  "properties": {
+                    "offset": {
+                      "type": "integer",
+                      "description": "Byte position of the chunk in the stream."
+                    },
+                    "rawBytes": {
+                      "type": "integer",
+                      "description": "Bytes of output the chunk holds."
+                    },
+                    "data": {
+                      "type": "string",
+                      "description": "A `bk1.` sealed value (the output, UTF-8)."
+                    }
+                  }
+                }
               }
             }
           }
@@ -7855,16 +7952,16 @@
                   "dailyDollars": {
                     "type": "number",
                     "examples": [
-                      1
+                      0
                     ],
-                    "description": "Charged to the account for each UTC day the proxy is on."
+                    "description": "Always 0. The proxy is free. Kept for released clients."
                   },
                   "dollarsPer1000Requests": {
                     "type": "number",
                     "examples": [
-                      1
+                      0
                     ],
-                    "description": "Charged per 1,000 proxied requests."
+                    "description": "Always 0. The proxy is free. Kept for released clients."
                   }
                 }
               },
@@ -7988,7 +8085,7 @@
           },
           "dollars": {
             "type": "number",
-            "description": "Request charge for the period, at the price per 1,000 requests."
+            "description": "Always 0. The proxy is free. Kept for released clients."
           }
         }
       },
@@ -8381,7 +8478,7 @@
       },
       "SavedSnapshotAllowance": {
         "type": "object",
-        "description": "What the request's wallet (your active organization, `?org=`, or personal) pays for saved snapshots. The plan includes some; each one above costs $0.056 a day from the wallet. An organization's count includes every member's names billed to it.",
+        "description": "What the request's wallet (your active organization, `?org=`, or personal) pays for saved snapshots. The plan includes some; each one above costs $0.0448 a day from the wallet. An organization's count includes every member's names billed to it.",
         "properties": {
           "org": {
             "type": [
@@ -8424,11 +8521,11 @@
           },
           "pricePerExtraMonthlyDollars": {
             "type": "number",
-            "description": "Price of one extra saved snapshot for 30 days (1.68)."
+            "description": "Price of one extra saved snapshot for 30 days (1.34)."
           },
           "pricePerExtraDailyDollars": {
             "type": "number",
-            "description": "Daily price of one extra saved snapshot (0.056)."
+            "description": "Daily price of one extra saved snapshot (0.0448)."
           }
         }
       },
@@ -8606,7 +8703,7 @@
       },
       "NamedSnapshotAllowance": {
         "type": "object",
-        "description": "What the request's wallet (your active organization, `?org=`, or personal) pays for named snapshots. The plan includes some; each one above costs $0.056 a day from the wallet. An organization's count includes every member's names billed to it.",
+        "description": "What the request's wallet (your active organization, `?org=`, or personal) pays for named snapshots. The plan includes some; each one above costs $0.0448 a day from the wallet. An organization's count includes every member's names billed to it.",
         "properties": {
           "org": {
             "type": [
@@ -8644,11 +8741,11 @@
           },
           "pricePerExtraMonthlyDollars": {
             "type": "number",
-            "description": "Price of one extra named snapshot for 30 days (1.68)."
+            "description": "Price of one extra named snapshot for 30 days (1.34)."
           },
           "pricePerExtraDailyDollars": {
             "type": "number",
-            "description": "Daily price of one extra named snapshot (0.056)."
+            "description": "Daily price of one extra named snapshot (0.0448)."
           }
         }
       },
@@ -9295,6 +9392,238 @@
                   "null"
                 ],
                 "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "CustomerKeyStatus": {
+        "type": "object",
+        "description": "Customer-held key of the account or organization. Any answer that holds values locked with this key also lists their data keys in `customerKeyWraps`; an operation that needs locked data answers `428 key_required`. See https://docs.boat.dev/security/customer-held-keys",
+        "required": [
+          "enabled",
+          "key",
+          "rotation",
+          "keys",
+          "passkeys"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "organization"
+            ]
+          },
+          "plan": {
+            "type": "object",
+            "description": "Turning a key on needs the $500/month plan or higher (403 customer_key_plan_required otherwise). Unlock, rotation and turning off work on every plan.",
+            "properties": {
+              "allowed": {
+                "type": "boolean"
+              },
+              "requiredPlanDollars": {
+                "type": "integer",
+                "examples": [
+                  500
+                ]
+              }
+            }
+          },
+          "key": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "publicKey": {
+                "type": "string"
+              },
+              "fingerprint": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "rotation": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "remaining": {
+                "type": "integer",
+                "description": "Data keys still under the old key."
+              }
+            }
+          },
+          "lockedDataWithoutActiveKey": {
+            "type": "integer"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "publicKey": {
+                  "type": "string"
+                },
+                "fingerprint": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "retiredAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "dataKeys": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "passkeys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "lastUsedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "CustomerKeyRegisterRequest": {
+        "type": "object",
+        "required": [
+          "publicKey",
+          "proof"
+        ],
+        "properties": {
+          "publicKey": {
+            "type": "string",
+            "description": "age X25519 public key (age1...)"
+          },
+          "proof": {
+            "type": "object",
+            "required": [
+              "token",
+              "answer"
+            ],
+            "properties": {
+              "token": {
+                "type": "string",
+                "description": "From POST /account/key/challenge."
+              },
+              "answer": {
+                "type": "string",
+                "description": "The decrypted challenge, base64."
+              }
+            }
+          },
+          "keepsSetupScripts": {
+            "type": "integer",
+            "enum": [
+              2
+            ],
+            "description": "Required as `2` on every call. It states that this client opens the setup scripts handed back in `removedSetupScripts` (`bk1.` envelopes with their `wrap`). Without it the call is refused with 426 before anything changes."
+          },
+          "resealsEnvironments": {
+            "type": "boolean",
+            "description": "Required as `true` to turn a key on (not for a rotation or for re-sending the current key). It states that this client seals, right after turn-on, the environment variables and secret files boat still holds under its own keys: read the account's environments, seal each value to the new key on your device, and write them back. Without it the request answers `426 client_update_required`, because the account would be \"key on\" with values boat can still read."
+          },
+          "owner": {
+            "type": "object",
+            "description": "Optional. The key's owner signing key, for the signed list of sandboxes under this key. The CLI and dashboard send it; omit it if your client does not keep that list.",
+            "properties": {
+              "signPub": {
+                "type": "string",
+                "description": "Ed25519 public key that signs the sandbox list."
+              },
+              "sig": {
+                "type": "string",
+                "description": "That key bound to `publicKey`, signed by it."
+              }
+            }
+          }
+        }
+      },
+      "CustomerKeyWrap": {
+        "type": "object",
+        "required": [
+          "id",
+          "keyId",
+          "wrapped"
+        ],
+        "description": "One data key locked (age) with a customer-held key. Open it with the private key.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "kw_..."
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "wrapped": {
+            "type": "string",
+            "description": "base64 age file; its content is the 32-byte data key"
+          }
+        }
+      },
+      "KeyRequiredError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          {
+            "type": "object",
+            "required": [
+              "wraps"
+            ],
+            "properties": {
+              "wraps": {
+                "type": "array",
+                "description": "The data keys this operation needs. Open each with your private key, then send the request again with `Boat-Key-Grant: base64url({\"keys\": {\"<id>\": \"<base64 data key>\"}})` (or `keyGrant` in a JSON body).",
+                "items": {
+                  "$ref": "#/components/schemas/CustomerKeyWrap"
+                }
               }
             }
           }
@@ -9968,6 +10297,349 @@
         }
       }
     },
+    "/account/key": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get the customer-held key status",
+        "description": "Whether new data of the account (or of the organization named by `org` / `X-Boat-Org`) is locked with a customer-held key, its public key and fingerprint, an unfinished rotation, and the passkey copies. boat holds only the public key. See https://docs.boat.dev/security/customer-held-keys",
+        "operationId": "getCustomerKey",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Key status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerKeyStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Turn on a customer-held key",
+        "description": "Register an age X25519 public key and lock every new piece of data with it. Send the proof from `POST /account/key/challenge`: the challenge decrypted with the private key. Needs your own sign-in or an unrestricted API key; an organization key needs an owner or admin. Needs the $500/month plan or higher (of the organization, for its key): `403 customer_key_plan_required` otherwise. Send `resealsEnvironments: true` and then seal the account's stored environment values on your device (see the field): `426 client_update_required` otherwise.",
+        "operationId": "enableCustomerKey",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerKeyRegisterRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Key on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerKeyStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "426": {
+            "description": "The client did not declare `resealsEnvironments`; update it (`boat self-update`) or use the dashboard.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Stop locking new data",
+        "description": "New data goes back to boat's own encryption. Data already locked keeps needing the key.",
+        "operationId": "disableCustomerKey",
+        "responses": {
+          "200": {
+            "description": "Key off for new data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerKeyStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/account/key/challenge": {
+      "post": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get a proof-of-possession challenge",
+        "description": "32 random bytes encrypted (age) to `publicKey`. Decrypt them with the private key and send them back, base64, as `proof.answer` with `proof.token`. Valid for 10 minutes.",
+        "operationId": "customerKeyChallenge",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "publicKey"
+                ],
+                "properties": {
+                  "publicKey": {
+                    "type": "string",
+                    "description": "age X25519 public key (age1...)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The challenge.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "challenge",
+                    "token",
+                    "expiresAt"
+                  ],
+                  "properties": {
+                    "challenge": {
+                      "type": "string",
+                      "description": "base64 age file"
+                    },
+                    "token": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/account/key/rotation": {
+      "post": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Start a key rotation",
+        "description": "Register a new public key (with its proof) and make it the key new data locks with. Then re-wrap every data key of the old key: `GET` and `POST /account/key/rotation/wraps`.",
+        "operationId": "startCustomerKeyRotation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerKeyRegisterRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rotation started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerKeyStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/account/key/rotation/wraps": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "List data keys still under an old key",
+        "operationId": "listCustomerKeyRewraps",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "wraps"
+                  ],
+                  "properties": {
+                    "wraps": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CustomerKeyWrap"
+                      }
+                    },
+                    "next": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Store re-wrapped data keys",
+        "description": "Each item wraps the SAME data key to the new public key. `keyCheck` must equal the stored one (hex of HMAC-SHA256(dataKey, \"boat-key-check:<id>\"), first 16 bytes). When no data key is left under the old key, boat retires it.",
+        "operationId": "storeCustomerKeyRewraps",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "items"
+                ],
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "wrapped",
+                        "keyCheck"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "wrapped": {
+                          "type": "string",
+                          "description": "base64 age file"
+                        },
+                        "keyCheck": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "updated",
+                    "remaining"
+                  ],
+                  "properties": {
+                    "updated": {
+                      "type": "integer"
+                    },
+                    "remaining": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
     "/deletion-operations/{operationId}": {
       "get": {
         "tags": [
@@ -10024,6 +10696,9 @@
               "type": "string"
             },
             "description": "Legacy alias for `org`. Takes precedence over `org` / `X-Boat-Org` when set."
+          },
+          {
+            "$ref": "#/components/parameters/IncludeFeatures"
           }
         ],
         "responses": {
@@ -10087,7 +10762,7 @@
                       },
                       "overagePrices": {
                         "vmHourDollars": 0.036,
-                        "savedSnapshotDayDollars": 0.056,
+                        "savedSnapshotDayDollars": 0.0448,
                         "startBrackets": [
                           {
                             "aboveMultiple": 1,
@@ -10132,7 +10807,7 @@
                         {
                           "type": "xlarge",
                           "available": false,
-                          "reason": "needs the $100/month plan or higher"
+                          "reason": "needs the $250/month plan or higher"
                         }
                       ]
                     }
@@ -11978,8 +12653,8 @@
                       "enabled": true,
                       "enabledAt": "2026-10-09T08:00:00Z",
                       "pricing": {
-                        "dailyDollars": 1,
-                        "dollarsPer1000Requests": 1
+                        "dailyDollars": 0,
+                        "dollarsPer1000Requests": 0
                       },
                       "proxyUrl": "https://boat.dev/api/aiproxy"
                     }
@@ -11998,7 +12673,7 @@
           "Boat"
         ],
         "summary": "Turn the AI credentials proxy on or off",
-        "description": "With the proxy on, sandboxes get placeholder keys and base URLs that point at Boat. Boat swaps in the real key on each request. Real keys never enter the sandbox.\n\nRunning sandboxes switch at their next start. While on, the wallet of the account pays $1 for each UTC day, plus $1 per 1,000 proxied requests, charged to the wallet each sandbox bills. For an organization, only its owner can change the switch. Needs an API key with `account.admin`.\n",
+        "description": "With the proxy on, sandboxes get placeholder keys and base URLs that point at Boat. Boat swaps in the real key on each request. Real keys never enter the sandbox.\n\nRunning sandboxes switch at their next start. The proxy is free. Turning it on needs the $500 plan or higher (accounts from before December 2026 keep it on any plan); below it, `403` with `error: plan_required`, `requiredPlanDollars` and `billingUrl`. Turning it off never needs a plan. For an organization, only its owner can change the switch. Needs an API key with `account.admin`.\n",
         "operationId": "updateAiProxy",
         "parameters": [
           {
@@ -13264,7 +13939,7 @@
           "Boat"
         ],
         "summary": "Stop and archive sandbox",
-        "description": "Stop active work and archive/snapshot the sandbox for later resume or fork.\n\nA stop always saves the sandbox's disk first. If that save is failing, the stop is\nrefused and the sandbox keeps running so your work is not discarded, we retry\nautomatically and email you. You are not billed for time spent in that state.\n\nThe stop is an operation: the response and the sandbox carry it as `stop`, with an\n`id` and a `status`. Poll `GET /sandboxes/{sandboxId}` until `stop.status` is\n`completed`. A failed attempt shows `failing` with its `error` and is retried\nuntil the sandbox archives; commands and prompts you send meanwhile do not cancel\nit. Only a resume ends it early (`superseded`). Calling stop again while one is\npending returns the same `id`.\n\nSet `force: true` to stop anyway, keeping the last successful snapshot and\nlosing everything written since then. This is irreversible; only reach for it\nafter a stop has already failed. A force on a stop that is already pending\nescalates that stop.\n\nA stop never fails because the sandbox is already stopping or stopped: you get `202`\nwith the stop in progress, or `200` with the last stop once the sandbox is stopped.\n`statusUrl` is the path that reads the stop.\n",
+        "description": "Stop active work and archive/snapshot the sandbox for later resume or fork.\n\nA stop always saves the sandbox's disk first. If that save is failing, the stop is\nrefused and the sandbox keeps running so your work is not discarded, we retry\nautomatically and email you. You are not billed for time spent in that state.\n\nThe stop is an operation: the response and the sandbox carry it as `stop`, with an\n`id` and a `status`. Poll `GET /sandboxes/{sandboxId}` until `stop.status` is\n`completed`, `superseded` or `failed`. A failed attempt shows `failing` with its\n`error` and is retried; commands and prompts you send meanwhile do not cancel\nit. A resume ends it early (`superseded`). Calling stop again while one is\npending returns the same `id`.\n\nA stop that still fails 5 minutes after the request ends `failed`, with the\nreason in `error`. If a save attempt runs at that moment, the stop ends when\nthat attempt fails. The sandbox keeps running with all its data. You are not\nbilled until you use or resume the sandbox. Until then, boat keeps trying to\nsave and stop it. Call stop again to start a new stop, or use `force: true`.\n\nSet `force: true` to stop anyway, keeping the last successful snapshot and\nlosing everything written since then. This is irreversible; only reach for it\nafter a stop has already failed. A force on a stop that is already pending\nescalates that stop: the response carries it with `forced: true`. When the\nsandbox's saves are failing, the force tries one last save for at most\n30 seconds, then stops the sandbox.\n\nA stop never fails because the sandbox is already stopping or stopped: you get `202`\nwith the stop in progress, or `200` with the last stop once the sandbox is stopped.\n`statusUrl` is the path that reads the stop.\n",
         "operationId": "stop",
         "parameters": [
           {
@@ -13661,7 +14336,7 @@
                       "large",
                       "xlarge"
                     ],
-                    "description": "Machine size for the fork. Omit to inherit the source sandbox's type. `xlarge` needs the $100/month plan or higher (403 `machine_class_plan_required`). The source sandbox is never modified. Shrinking is rejected with `type_too_small` when the source's data would not fit the smaller disk."
+                    "description": "Machine size for the fork. Omit to inherit the source sandbox's type. `large` needs the $100/month plan or higher and `xlarge` the $250/month plan or higher (403 `machine_class_plan_required`). The source sandbox is never modified. Shrinking is rejected with `type_too_small` when the source's data would not fit the smaller disk."
                   },
                   "ttlSeconds": {
                     "oneOf": [
@@ -15912,7 +16587,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "402": {
-            "description": "`credit_required`: the wallet already keeps its included named snapshots and is empty. Each named snapshot above the included count costs $0.056 a day from the wallet. Add money to the wallet or remove one.",
+            "description": "`credit_required`: the wallet already keeps its included named snapshots and is empty. Each named snapshot above the included count costs $0.0448 a day from the wallet. Add money to the wallet or remove one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16110,7 +16785,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "402": {
-            "description": "`credit_required`: the wallet already keeps its included saved snapshots and is empty. Each saved snapshot above the plan's included count costs $0.056 a day from the wallet. Add money to the wallet or remove one.",
+            "description": "`credit_required`: the wallet already keeps its included saved snapshots and is empty. Each saved snapshot above the plan's included count costs $0.0448 a day from the wallet. Add money to the wallet or remove one.",
             "content": {
               "application/json": {
                 "schema": {
