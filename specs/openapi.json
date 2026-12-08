@@ -5113,7 +5113,7 @@
       },
       "CommandStreamFrame": {
         "type": "object",
-        "description": "One line of a streamed command. `started` first, then `stdout`/`stderr` chunks, then exactly one `exit` (the synchronous result, without stdout/stderr) or `error`.",
+        "description": "One line of a streamed command. `started` first, then `stdout`/`stderr` chunks, then exactly one `exit` (the synchronous result, without stdout/stderr) or `error`. A `heartbeat` line comes after 15 s with no other line. Ignore it.",
         "required": [
           "type"
         ],
@@ -5124,6 +5124,7 @@
               "started",
               "stdout",
               "stderr",
+              "heartbeat",
               "exit",
               "error"
             ]
@@ -6616,6 +6617,287 @@
               "running": {
                 "type": "boolean",
                 "description": "The meter is still moving: the sandbox is up and no refused stop is holding it paused. Read again after it stops for the final figure. `false` on a sandbox that is up but paused past a refused stop, whose figure will not change until it is used again."
+              },
+              "labels": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "The labels of the sandbox. A deleted sandbox keeps them here. Only when the request has `include=labels`."
+              },
+              "deletedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the sandbox was deleted. `null` for a sandbox that exists. Only when the request has `include=deletedAt`."
+              },
+              "peakMemoryBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The highest memory in use that boat measured, in bytes. boat takes one sample each 30 seconds and keeps the samples 7 days, so a shorter spike can be absent. It covers the life of the sandbox, not the window. `null` when boat has no sample (monitoring off, or the sandbox ran less than 30 seconds). Only when the request has `include=peakMemoryBytes`.",
+                "examples": [
+                  3221225472
+                ]
+              },
+              "peakCpu": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The highest busy CPU that boat measured, percent of all the vCPUs of the sandbox. Same samples and same rules as `peakMemoryBytes`. Only when the request has `include=peakCpu`.",
+                "examples": [
+                  97.4
+                ]
+              },
+              "oomKills": {
+                "type": "integer",
+                "description": "How many commands the memory limit killed (the commands that end with `oomKilled: true`). It covers the life of the sandbox. A detached command of a sandbox with monitoring off is not counted. Only when the request has `include=oomKills`.",
+                "examples": [
+                  0
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "UsageFigures": {
+        "type": "object",
+        "required": [
+          "sandboxes",
+          "seconds",
+          "dollars",
+          "hours"
+        ],
+        "properties": {
+          "sandboxes": {
+            "type": "integer",
+            "description": "How many sandboxes ran inside the window."
+          },
+          "seconds": {
+            "type": "integer",
+            "description": "Billable machine-seconds inside the window, the type multiplier already applied."
+          },
+          "dollars": {
+            "type": "number",
+            "description": "`seconds` at list price (`seconds / secondsPerDollar`). Up to six decimals."
+          },
+          "hours": {
+            "type": "number",
+            "description": "Wall-clock hours that the sandboxes ran inside the window, whatever their type."
+          }
+        }
+      },
+      "UsageByLabelGroup": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/UsageFigures"
+          },
+          {
+            "type": "object",
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The value of the label. `null` groups the sandboxes that do not have the label."
+              }
+            }
+          }
+        ]
+      },
+      "UsageByLabelResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "groupBy",
+              "since",
+              "until",
+              "secondsPerDollar",
+              "groups",
+              "total",
+              "hasMore"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "examples": [
+                  "usage.by_label"
+                ]
+              },
+              "groupBy": {
+                "type": "string",
+                "examples": [
+                  "label:run"
+                ]
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "secondsPerDollar": {
+                "type": "integer",
+                "examples": [
+                  100000
+                ]
+              },
+              "groups": {
+                "type": "array",
+                "description": "At most 1,000 groups, highest cost first.",
+                "items": {
+                  "$ref": "#/components/schemas/UsageByLabelGroup"
+                }
+              },
+              "total": {
+                "$ref": "#/components/schemas/UsageFigures"
+              },
+              "hasMore": {
+                "type": "boolean",
+                "description": "True when the label has more than 1,000 values in the window."
+              }
+            }
+          }
+        ]
+      },
+      "SandboxMetricPoint": {
+        "type": "object",
+        "required": [
+          "ts",
+          "cpuPct",
+          "memPct",
+          "ioPct"
+        ],
+        "properties": {
+          "ts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time of the point, Unix epoch milliseconds."
+          },
+          "cpuPct": {
+            "type": "number",
+            "description": "Busy CPU, percent of all the vCPUs of the sandbox."
+          },
+          "memPct": {
+            "type": "number",
+            "description": "Memory in use, percent of the memory of the sandbox."
+          },
+          "diskPct": {
+            "type": "number",
+            "description": "Root disk in use, percent. Absent when the sandbox did not report its disk."
+          },
+          "ioPct": {
+            "type": "number",
+            "description": "IO pressure, percent of the time at least one task waited for IO."
+          },
+          "memUsedMB": {
+            "type": "integer"
+          },
+          "memTotalMB": {
+            "type": "integer"
+          },
+          "diskUsedGB": {
+            "type": "number"
+          },
+          "diskTotalGB": {
+            "type": "number"
+          }
+        }
+      },
+      "SandboxMetricsResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "range",
+              "series",
+              "current",
+              "processes"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "examples": [
+                  "sandbox.metrics"
+                ]
+              },
+              "range": {
+                "type": "string",
+                "enum": [
+                  "1h",
+                  "24h",
+                  "1w"
+                ]
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SandboxMetricPoint"
+                }
+              },
+              "current": {
+                "description": "The newest sample, or null when boat has no sample.",
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SandboxMetricPoint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "processes": {
+                "type": "array",
+                "description": "The processes that used the most CPU and memory at the newest sample.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "pid",
+                    "name",
+                    "cpuPercent",
+                    "memoryMB"
+                  ],
+                  "properties": {
+                    "pid": {
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "cpuPercent": {
+                      "type": "number"
+                    },
+                    "memoryMB": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              "deletedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the sandbox was deleted. `null` for a sandbox that exists."
               }
             }
           }
@@ -10822,6 +11104,120 @@
         }
       }
     },
+    "/usage": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get usage by label",
+        "description": "Machine time and cost of one wallet, summed for each value of one label. Deleted sandboxes count: a run that deletes each sandbox at the end still shows its full cost. Same meter as `GET /sandboxes/{sandboxId}/usage`. The wallet is the organization in scope (`org` or `X-Boat-Org`), else your own. The sandboxes without the label are in the group with `value: null`. So are the sandboxes whose labels boat erased: 30 days after their delete, or at their delete with zero data retention. Needs an API key with `account.read` that is not limited to some sandboxes.",
+        "operationId": "usageByLabel",
+        "parameters": [
+          {
+            "name": "groupBy",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^label:.+$"
+            },
+            "description": "`label:<key>`, for example `label:run`.",
+            "examples": {
+              "run": {
+                "value": "label:run"
+              }
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Count from this time, ISO 8601 or Unix epoch seconds. Default is the start of this calendar month (UTC)."
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Count up to this time, ISO 8601 or Unix epoch seconds. Default is now. The window is 31 days at most."
+          },
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "$ref": "#/components/parameters/OrgHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One group for each value of the label, highest cost first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageByLabelResponse"
+                },
+                "examples": {
+                  "byRun": {
+                    "value": {
+                      "ok": true,
+                      "type": "usage.by_label",
+                      "groupBy": "label:run",
+                      "since": "2026-12-01T00:00:00.000Z",
+                      "until": "2026-12-06T12:00:00.000Z",
+                      "secondsPerDollar": 100000,
+                      "groups": [
+                        {
+                          "value": "r2",
+                          "sandboxes": 310,
+                          "seconds": 1785600,
+                          "dollars": 17.856,
+                          "hours": 496
+                        },
+                        {
+                          "value": "r1",
+                          "sandboxes": 120,
+                          "seconds": 691200,
+                          "dollars": 6.912,
+                          "hours": 192
+                        },
+                        {
+                          "value": null,
+                          "sandboxes": 2,
+                          "seconds": 7200,
+                          "dollars": 0.072,
+                          "hours": 2
+                        }
+                      ],
+                      "total": {
+                        "sandboxes": 432,
+                        "seconds": 2484000,
+                        "dollars": 24.84,
+                        "hours": 690
+                      },
+                      "hasMore": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/repos": {
       "get": {
         "tags": [
@@ -11126,6 +11522,7 @@
                       "read-only",
                       "full-sandbox",
                       "ci",
+                      "evals",
                       "admin"
                     ]
                   },
@@ -17221,7 +17618,7 @@
           "Boat"
         ],
         "summary": "Get boat usage",
-        "description": "Machine time one sandbox consumed, and what it costs, so you can bill your own users per sandbox. Same meter as `GET /limits`: billable seconds with the sandbox type's multiplier applied, paused past a refused stop, never counting time stopped. Narrow it to a billing period with `since` and `until`; a period boundary that falls inside a running stretch splits that stretch pro rata. Works while the sandbox runs and after it stops.",
+        "description": "Machine time one sandbox consumed, and what it costs, so you can bill your own users per sandbox. Same meter as `GET /limits`: billable seconds with the sandbox type's multiplier applied, paused past a refused stop, never counting time stopped. Narrow it to a billing period with `since` and `until`; a period boundary that falls inside a running stretch splits that stretch pro rata. Works while the sandbox runs and after it stops. A deleted sandbox still answers for 30 days after the delete. After that the answer is `404`. The labels, `deletedAt`, the peaks and `oomKills` come only when `include` names them.",
         "operationId": "usage",
         "parameters": [
           {
@@ -17257,6 +17654,20 @@
                 "value": "2026-10-01T00:00:00Z"
               }
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Fields to add to the answer, separated by commas: `labels`, `deletedAt`, `peakMemoryBytes`, `peakCpu`, `oomKills`.",
+            "examples": {
+              "all": {
+                "value": "labels,deletedAt,peakMemoryBytes,peakCpu,oomKills"
+              }
+            }
           }
         ],
         "responses": {
@@ -17280,7 +17691,14 @@
                       "seconds": 4980,
                       "dollars": 0.0498,
                       "secondsPerDollar": 100000,
-                      "running": false
+                      "running": false,
+                      "labels": {
+                        "run": "r1"
+                      },
+                      "deletedAt": null,
+                      "peakMemoryBytes": 3221225472,
+                      "peakCpu": 97.4,
+                      "oomKills": 0
                     }
                   }
                 }
@@ -17295,6 +17713,101 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxId}/metrics": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get boat metrics",
+        "description": "CPU, memory, disk and IO pressure of one sandbox over time, plus the newest sample and its process list. boat takes one sample each 30 seconds and keeps the samples 7 days. The answer has at most 180 points: each point is the mean of the samples in its interval. A sandbox with monitoring off returns `409 monitoring_off`. A deleted sandbox still answers for 30 days with `deletedAt` set. The delete erases its samples in the background, so its series is empty when the deletion operation is `completed`. Read `peakMemoryBytes` and `peakCpu` of `GET /sandboxes/{sandboxId}/usage` for a deleted sandbox.",
+        "operationId": "metrics",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1h",
+                "24h",
+                "1w"
+              ],
+              "default": "24h"
+            },
+            "description": "How far back the series goes."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The series, oldest point first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxMetricsResponse"
+                },
+                "examples": {
+                  "metrics": {
+                    "value": {
+                      "ok": true,
+                      "type": "sandbox.metrics",
+                      "range": "1h",
+                      "series": [
+                        {
+                          "ts": 1796558400000,
+                          "cpuPct": 12.5,
+                          "memPct": 31.2,
+                          "diskPct": 18.4,
+                          "ioPct": 0,
+                          "memUsedMB": 2496,
+                          "memTotalMB": 7940,
+                          "diskUsedGB": 9.2,
+                          "diskTotalGB": 50
+                        }
+                      ],
+                      "current": {
+                        "ts": 1796558400000,
+                        "cpuPct": 12.5,
+                        "memPct": 31.2,
+                        "diskPct": 18.4,
+                        "ioPct": 0,
+                        "memUsedMB": 2496,
+                        "memTotalMB": 7940,
+                        "diskUsedGB": 9.2,
+                        "diskTotalGB": 50
+                      },
+                      "processes": [
+                        {
+                          "pid": 4121,
+                          "name": "python3",
+                          "cpuPercent": 48.1,
+                          "memoryMB": 1930
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       }
