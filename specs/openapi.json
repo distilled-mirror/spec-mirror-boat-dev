@@ -2292,6 +2292,11 @@
             "type": "boolean",
             "default": false,
             "description": "Stop the sandbox even if its disk cannot be snapshotted. It keeps its last successful snapshot and everything written since then is permanently LOST. Without this, a sandbox whose snapshot pipeline is failing is left running rather than discarding your work, and you are not billed for that time. Only use this after a stop has already been refused."
+          },
+          "exact": {
+            "type": "boolean",
+            "default": false,
+            "description": "Save the files exactly as they are on disk at the stop. The sandbox's programs and containers are frozen first, so related files (a database and its write-ahead log) are saved from the same moment. The stop can take longer. The sandbox keeps this setting: every later stop and saved snapshot of it is exact too. Ignored with `force: true`."
           }
         }
       },
@@ -8848,6 +8853,11 @@
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
             "description": "Name to save under. 1-63 lowercase letters, digits, or dashes, starting with a letter or digit. Reusing one of your existing names replaces that snapshot's artifact. `latest`, `tree`, `pull`, `rm`, `save`, `current`, `self`, and `new` are reserved."
+          },
+          "exact": {
+            "type": "boolean",
+            "default": false,
+            "description": "Save the files exactly as they are on disk at one moment. The sandbox's programs and containers are frozen for the time of the save, then run again. The sandbox keeps this setting: every later stop and saved snapshot of it is exact too."
           }
         }
       },
@@ -9068,6 +9078,11 @@
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
             "description": "Name to save under. 1-63 lowercase letters, digits, or dashes, starting with a letter or digit. Reusing one of your existing names replaces that snapshot's artifact. `latest`, `tree`, `pull`, `rm`, `save`, `current`, `self`, and `new` are reserved."
+          },
+          "exact": {
+            "type": "boolean",
+            "default": false,
+            "description": "Save the files exactly as they are on disk at one moment. The sandbox's programs and containers are frozen for the time of the save, then run again. The sandbox keeps this setting: every later stop and saved snapshot of it is exact too."
           }
         }
       },
