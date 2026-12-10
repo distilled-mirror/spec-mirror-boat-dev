@@ -720,6 +720,10 @@
             ],
             "description": "Organization sandboxes only; null for a personal sandbox. `shared`: every member can use it. It holds none of its creator's personal logins (`noEnv`, shared and restarted, or created on an environment that passes nothing) and its creator did not make it private. `private`: only its creator can use it. It holds their logins, or its creator made it private (`POST /sandboxes/{sandboxId}/unshare`, or the organization's `newSandboxesPrivate` default)."
           },
+          "keyLocked": {
+            "type": "boolean",
+            "description": "Returned only with `include=keyLocked`. True when the customer-held key that locks this sandbox (its organization's when that key is on, else its creator's) is on."
+          },
           "cost": {
             "type": "object",
             "description": "Only with `include=cost` on `GET /sandboxes`. Machine time this sandbox used this calendar month (UTC), at list price. Same meter as `GET /sandboxes/{sandboxId}/usage`.",
@@ -5551,7 +5555,7 @@
       },
       "CommandRecord": {
         "type": "object",
-        "description": "One command run through the commands endpoint (kept 7 days), or one process of the sandbox with mode `process` (kept 72 hours). Readable while the sandbox is stopped.",
+        "description": "One command run through the commands endpoint (kept 24 hours), or one process of the sandbox with mode `process` (kept 24 hours). Readable while the sandbox is stopped.",
         "required": [
           "commandId",
           "sandboxId",
@@ -5635,11 +5639,11 @@
           },
           "outputTruncated": {
             "type": "boolean",
-            "description": "True when part of the output is not kept: the sandbox cut the output of a waiting command at 8 MiB, or the account wrote more than 10 MiB (compressed) of command output, or of process output, in one hour."
+            "description": "True when part of the output is not kept: the sandbox cut the output of a waiting command at 8 MiB, or the account wrote more than 10 MiB (compressed) of command output, or of process output, in one hour, or a process printed more than is kept per process."
           },
           "repeatCount": {
             "type": "integer",
-            "description": "Modes `process` and `sync`. How many more times the same command ran in the same hour with the same exit code and output (and, for `sync`, the same working directory). Those runs have no record of their own; the answer of a repeated `sync` command returns this record's `commandId`. Only when the request has `include=repeatCount`."
+            "description": "Modes `process` and `sync`. How many more times the same command ran in the same hour with the same exit code and output (and, for `sync`, the same working directory). Mode `process` with up to 1 KiB of output: the same command and exit code are enough, and the record keeps the output of the first run. Those runs have no record of their own; the answer of a repeated `sync` command returns this record's `commandId`. Only when the request has `include=repeatCount`."
           },
           "startedAt": {
             "type": "string",
@@ -9696,7 +9700,7 @@
       },
       "CustomerKeyStatus": {
         "type": "object",
-        "description": "Customer-held key of the account or organization. Any answer that holds values locked with this key also lists their data keys in `customerKeyWraps`; an operation that needs locked data answers `428 key_required`. See https://docs.boat.dev/security/customer-held-keys",
+        "description": "Customer-held key of the account or organization. Any answer that holds values locked with this key also lists their data keys in `customerKeyWraps`. An operation on a sandbox that no key owns answers `428 key_required` when it needs locked data. A sandbox the key owns waits for its data keys, sealed to it by your client. See https://docs.boat.dev/security/customer-held-keys/api",
         "required": [
           "enabled",
           "key",
@@ -9717,7 +9721,7 @@
           },
           "plan": {
             "type": "object",
-            "description": "Turning a key on needs the $500/month plan or higher (403 customer_key_plan_required otherwise). Unlock, rotation and turning off work on every plan.",
+            "description": "Turning a key on needs the $500/month plan or higher (403 customer_key_plan_required otherwise). Unlock, rotation, turning off and sending the key that is already on again (a new machine) work on every plan.",
             "properties": {
               "allowed": {
                 "type": "boolean"
@@ -9901,6 +9905,10 @@
           "wrapped": {
             "type": "string",
             "description": "base64 age file; its content is the 32-byte data key"
+          },
+          "localOnly": {
+            "type": "boolean",
+            "description": "true: a sandbox your key owns made this data key. Open its values on your side. boat refuses it in a key grant, and leaves its values sealed with `Boat-Private-Key`."
           }
         }
       },
@@ -10600,11 +10608,23 @@
           "Boat"
         ],
         "summary": "Get the customer-held key status",
-        "description": "Whether new data of the account (or of the organization named by `org` / `X-Boat-Org`) is locked with a customer-held key, its public key and fingerprint, an unfinished rotation, and the passkey copies. boat holds only the public key. See https://docs.boat.dev/security/customer-held-keys",
+        "description": "Whether new data of the account (or of the organization named by `org` / `X-Boat-Org`) is locked with a customer-held key, its public key and fingerprint, an unfinished rotation, and the passkey copies. boat holds only the public key. Any API key can read it, so a client can check the key before it sends a value. With `for=create`, the answer is the status of the key a sandbox create of this same request would lock to: the organization the create bills to when that organization's key is on, else your own key. Read it before a create, and seal `env`, `files` and `setupScript` to that key. See https://docs.boat.dev/security/customer-held-keys",
         "operationId": "getCustomerKey",
         "parameters": [
           {
             "$ref": "#/components/parameters/OrgHeader"
+          },
+          {
+            "name": "for",
+            "in": "query",
+            "required": false,
+            "description": "`create`: the key a sandbox create of this request would use (see above).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "create"
+              ]
+            }
           }
         ],
         "responses": {
@@ -10628,7 +10648,7 @@
           "Boat"
         ],
         "summary": "Turn on a customer-held key",
-        "description": "Register an age X25519 public key and lock every new piece of data with it. Send the proof from `POST /account/key/challenge`: the challenge decrypted with the private key. Needs your own sign-in or an unrestricted API key; an organization key needs an owner or admin. Needs the $500/month plan or higher (of the organization, for its key): `403 customer_key_plan_required` otherwise. Send `resealsEnvironments: true` and then seal the account's stored environment values on your device (see the field): `426 client_update_required` otherwise.",
+        "description": "Register an age X25519 public key and lock every new piece of data with it. Send the proof from `POST /account/key/challenge`: the challenge decrypted with the private key. Needs your own sign-in or an unrestricted API key; an organization key needs an owner or admin. Needs the $500/month plan or higher (of the organization, for its key): `403 customer_key_plan_required` otherwise. `409 volume_sandboxes` while a sandbox of the account has a block volume: no key locks a block volume. Send `resealsEnvironments: true` and then seal the account's stored environment values on your device (see the field): `426 client_update_required` otherwise.",
         "operationId": "enableCustomerKey",
         "requestBody": {
           "required": true,
@@ -10679,12 +10699,32 @@
         "tags": [
           "Boat"
         ],
-        "summary": "Stop locking new data",
-        "description": "New data goes back to boat's own encryption. Data already locked keeps needing the key.",
+        "summary": "Turn the customer-held key off, or forget a lost key",
+        "description": "Turn off: refused (`409`) while any data key is still locked with the key. Give each one back first with `POST /account/key/release`: boat then encrypts it with its own keys and can read that data again. New data goes back to boat's own encryption. Forget a lost key: send `{\"forget\": true, \"confirm\": \"<account name>\"}`. It deletes every data key still locked with the key, and the data they open, for good, then turns the key off. It needs a login session (not an API key), and the owner for an organization. It answers `409` while a running sandbox is under the key, and `400 confirmation_mismatch` with the name to type when `confirm` is wrong.",
         "operationId": "disableCustomerKey",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "forget": {
+                    "type": "boolean",
+                    "description": "true: delete the data the lost key locks."
+                  },
+                  "confirm": {
+                    "type": "string",
+                    "description": "The account or organization name, typed back."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Key off for new data.",
+            "description": "Key off. After a forget, the answer adds `forgotten` (`dataKeys`, `snapshots` deleted).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10692,6 +10732,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -14074,10 +14117,11 @@
               "type": "string",
               "examples": [
                 "cost",
-                "cost,deletedCost"
+                "cost,deletedCost",
+                "keyLocked"
               ]
             },
-            "description": "Comma-separated. `cost` adds each sandbox's `cost` this calendar month (UTC), at list price. `deletedCost` adds wallet-wide machine time of deleted sandboxes this list would show (not for API keys limited to some sandboxes)."
+            "description": "Comma-separated. `cost` adds each sandbox's `cost` this calendar month (UTC), at list price. `deletedCost` adds wallet-wide machine time of deleted sandboxes this list would show (not for API keys limited to some sandboxes). `keyLocked` adds each sandbox's `keyLocked`."
           }
         ],
         "responses": {
@@ -14228,6 +14272,20 @@
         "summary": "Get sandbox",
         "description": "Poll this endpoint after create, stop, resume, or fork operations.",
         "operationId": "get",
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "examples": [
+                "keyLocked"
+              ]
+            },
+            "description": "Comma-separated. `keyLocked` adds the sandbox's `keyLocked`."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Boat details.",
@@ -15905,7 +15963,7 @@
           "Boat"
         ],
         "summary": "Execute a command in a sandbox",
-        "description": "Runs the command synchronously by default (timeout configurable via `timeoutSeconds`, 600s cap). With `detached: true` the command starts in the background and a process id is returned immediately; poll `/sandboxes/{sandboxId}/commands/{processId}` for status and logs. With `stream: true` the output arrives as the command writes it, as newline-delimited JSON (`application/x-ndjson`): `{\"type\":\"started\"}`, then `{\"type\":\"stdout\"|\"stderr\",\"data\":\"...\"}` per chunk, and last `{\"type\":\"exit\",...}` (the synchronous result without stdout/stderr) or `{\"type\":\"error\",\"error\":\"...\",\"message\":\"...\"}`. Returns 400 invalid_timeout when `timeoutSeconds` is not an integer in 1-600. A command sent while the sandbox is still starting (right after a resume) waits up to 60s for it to be ready instead of failing; 409 boat_starting (retryable) is returned only if it is still not ready by then. A sandbox that is not starting (`error`, `stopped`) returns 409 sandbox_not_ready with `retryable: false` and its `state` at once: resume or recover it first. Command execution is never retried automatically: a 502 boat_direct_failed means the command may already be running on the sandbox. Every command and its output are kept 7 days in the command history (`/sandboxes/{sandboxId}/command-history`), readable while the sandbox is stopped.",
+        "description": "Runs the command synchronously by default (timeout configurable via `timeoutSeconds`, 600s cap). With `detached: true` the command starts in the background and a process id is returned immediately; poll `/sandboxes/{sandboxId}/commands/{processId}` for status and logs. With `stream: true` the output arrives as the command writes it, as newline-delimited JSON (`application/x-ndjson`): `{\"type\":\"started\"}`, then `{\"type\":\"stdout\"|\"stderr\",\"data\":\"...\"}` per chunk, and last `{\"type\":\"exit\",...}` (the synchronous result without stdout/stderr) or `{\"type\":\"error\",\"error\":\"...\",\"message\":\"...\"}`. Returns 400 invalid_timeout when `timeoutSeconds` is not an integer in 1-600. A command sent while the sandbox is still starting (right after a resume) waits up to 60s for it to be ready instead of failing; 409 boat_starting (retryable) is returned only if it is still not ready by then. A sandbox that is not starting (`error`, `stopped`) returns 409 sandbox_not_ready with `retryable: false` and its `state` at once: resume or recover it first. Command execution is never retried automatically: a 502 boat_direct_failed means the command may already be running on the sandbox. Every command and its output are kept 24 hours in the command history (`/sandboxes/{sandboxId}/command-history`), readable while the sandbox is stopped.",
         "operationId": "command",
         "parameters": [
           {
@@ -16138,7 +16196,7 @@
           "Boat"
         ],
         "summary": "List the command and process history",
-        "description": "Every command run through `POST /sandboxes/{sandboxId}/commands` in the last 7 days, and every other process that wrote to its stdout/stderr in the last 72 hours (mode `process`). Newest first, by `startedAt`. Works while the sandbox is stopped.",
+        "description": "Every command run through `POST /sandboxes/{sandboxId}/commands` in the last 24 hours, and every other process that wrote to its stdout/stderr in the last 24 hours (mode `process`). Newest first, by `startedAt`. Works while the sandbox is stopped.",
         "operationId": "commandHistory",
         "parameters": [
           {
