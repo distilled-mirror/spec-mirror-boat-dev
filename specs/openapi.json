@@ -2129,7 +2129,7 @@
           "environment": {
             "type": "string",
             "default": "base",
-            "description": "Name of the sandbox environment to attach to this sandbox. Environments are managed in the Boat dashboard and bundle the repositories, secrets, and credential toggles a sandbox gets. Omit to use your default environment (`base` unless you changed it). Unknown names are rejected with `unknown_environment`. An environment marked \"safe for third parties\" passes nothing to the sandbox, exactly like `noEnv`.",
+            "description": "Name of the sandbox environment to attach to this sandbox. Environments are managed in the Boat dashboard and bundle the repositories, secrets, and credential toggles a sandbox gets. Omit to use your default environment (`base` unless you changed it). An API key limited to other environments uses its only environment, or returns `environment_required` when it has several. Unknown names are rejected with `unknown_environment`. An environment marked \"safe for third parties\" passes nothing to the sandbox, exactly like `noEnv`.",
             "examples": [
               "base",
               "customer-demos"
@@ -2144,6 +2144,11 @@
             "type": "boolean",
             "default": false,
             "description": "Only with `from` and `noEnv: true`. Keep the third-party credential files that the saved snapshot holds (for example `~/.aws/credentials`, the tokens in `~/.npmrc`, `~/.netrc`, Docker logins, Google Cloud credentials). Without it, they are removed before the sandbox is reachable. Ignored for a share code of another account: those files are always removed."
+          },
+          "ci": {
+            "type": "boolean",
+            "default": false,
+            "description": "Pass `true` for a CI sandbox: the same machines and fast disk as `runs-on: boat` jobs, billed at the CI rate. It is made for one job. It has no snapshots (as with `snapshots: false`), and `ttlSeconds` is at most 21600 (6 hours); `null` is refused with `ci_ttl_too_long`. It needs the $20/month plan or higher (`403 ci_needs_plan`)."
           },
           "snapshots": {
             "type": "boolean",
@@ -8330,7 +8335,7 @@
               },
               "model": {
                 "type": "string",
-                "description": "The model the provider reported, or empty."
+                "description": "The model the request names. Empty when boat finds none in it, for example in a quota check or a model list; the tokens of such a request count under the model the provider reports."
               }
             }
           },
