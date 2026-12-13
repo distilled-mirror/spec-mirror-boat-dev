@@ -118,11 +118,12 @@
           "items": {
             "type": "string",
             "enum": [
-              "inboundAllow"
+              "inboundAllow",
+              "httpsAllow"
             ]
           }
         },
-        "description": "Optional fields of the answer. `inboundAllow`: the answer holds `network.inboundAllow`, always an array, and empty when there is no list. Without it, the answer has the fields that it had before the inbound list existed."
+        "description": "Request source lists with `?include=inboundAllow,httpsAllow`. Each requested list appears as an array on the environment policy. An empty array means that the list has no entries."
       },
       "IncludeNetworkPolicy": {
         "name": "include",
@@ -136,11 +137,12 @@
             "type": "string",
             "enum": [
               "inboundAllow",
+              "httpsAllow",
               "access"
             ]
           }
         },
-        "description": "Optional fields of the answer, separated by commas: `?include=inboundAllow,access`. `inboundAllow`: the answer holds `network.inboundAllow`, always an array, and empty when there is no list. `access`: the answer holds `access`. Without a name, the answer does not hold that field."
+        "description": "Request optional fields with `?include=inboundAllow,httpsAllow,access`. `inboundAllow` lists direct sources. `httpsAllow` lists sources for managed HTTPS port URLs. Each requested list is an array. `access` reports who can edit the policy."
       },
       "IncludeCaller": {
         "name": "include",
@@ -2796,7 +2798,7 @@
             "$ref": "#/components/schemas/ResourceAccess"
           },
           "network": {
-            "description": "The outbound network policy of the latest version, or null when it sets none. A new sandbox in this environment gets it, unless the request sets a policy of its own. See https://docs.boat.dev/network-policy.",
+            "description": "The network policy of the latest version, or null when it sets none. A new sandbox in this environment gets it, unless the request sets a policy of its own. See https://docs.boat.dev/network-policy.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/EnvironmentNetworkPolicy"
@@ -2940,7 +2942,7 @@
             "$ref": "#/components/schemas/ResourceAccessUpdate"
           },
           "network": {
-            "description": "Replaces the outbound network policy of the environment. An object sets it, null clears it, and an absent field keeps it. It makes a new version, like every other setting: a running sandbox changes only at an upgrade. Needs the `network.write` action as well as `environment.write`. A bad policy is refused with 400 `invalid_network_policy` before anything else of the request is saved.",
+            "description": "Updates the network policy of the environment. Unspecified settings stay unchanged. A null value clears it, and an absent field keeps it. It makes a new version, like every other setting: a running sandbox changes only at an upgrade. Needs the `network.write` action as well as `environment.write`. A bad policy is refused with 400 `invalid_network_policy` before anything else of the request is saved.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/EnvironmentNetworkPolicy"
@@ -3121,7 +3123,7 @@
           "public": {
             "type": "boolean",
             "default": false,
-            "description": "Return an ungated URL instead of one that requires the `_token` query parameter."
+            "description": "Skip the token and authentication cookie. The managed HTTPS allowlist still applies."
           },
           "localhost": {
             "type": "boolean",
@@ -3136,7 +3138,7 @@
       },
       "NetworkPolicyRequest": {
         "type": "object",
-        "description": "What the sandbox may connect to. Send `mode`, `inbound` or both: at least one. The side that the request does not name stays as it is. `inbound` and `inboundAllow` are one side. A sandbox that sets one side has its own policy and no longer follows its environment; `mode: environment` makes it follow again. On create, omitted means the policy of its environment; with `from`, the policy that the saved snapshot's sandbox had. On fork, omitted means what the source sandbox has. An API key without the `network.write` action always gets the policy that the sandbox would have without this field, a tighter one included: any other value is refused with 403 `api_key_action_forbidden`. A bad policy is refused with 400 `invalid_network_policy`. When no host can enforce a policy now, create and fork answer 409 `network_policy_unsupported`. A CI runner is always `open` and follows no environment.",
+        "description": "Send outbound settings (`mode` and `allow`), direct access (`inbound` and `inboundAllow`) or a managed HTTPS allowlist (`httpsAllow`). You can combine settings. Omitted settings stay unchanged. An explicit setting gives the sandbox its own policy. Send `mode: environment` alone to follow the environment again. On create, omitted means the policy of its environment; with `from`, the policy that the saved snapshot's sandbox had. On fork, omitted means what the source sandbox has. An API key without the `network.write` action always gets the policy that the sandbox would have without this field, a tighter one included: any other value is refused with 403 `api_key_action_forbidden`. A bad policy is refused with 400 `invalid_network_policy`. When no host can enforce a policy now, create and fork answer 409 `network_policy_unsupported`. A CI runner is always `open` and follows no environment.",
         "additionalProperties": false,
         "properties": {
           "mode": {
@@ -3198,9 +3200,56 @@
                 "192.0.43.8"
               ]
             ]
+          },
+          "httpsAllow": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string"
+            },
+            "description": "Limit every managed HTTPS port URL of this sandbox to these public IPs or CIDR ranges. List the public egress IPs of your reverse proxy. boat still terminates TLS. Public URLs need no token or cookie. Private URLs still require a token. The list covers new requests and WebSocket handshakes. Other sources receive HTTP 403. Direct connections use `inbound` and `inboundAllow` separately. An empty array removes the HTTPS source limit. Omit the field to keep it. Use the same address rules as `inboundAllow`. A new or tighter limit needs network controls. Request `include=httpsAllow` to read the saved list on a network policy route.",
+            "examples": [
+              [
+                "192.0.43.7",
+                "2001:500:88:200::/64"
+              ]
+            ]
+          },
+          "httpsAllowAdd": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string"
+            },
+            "description": "Only on PUT /sandboxes/{id}/network. Add sources to the current HTTPS allowlist. Send only new entries. Omit `httpsAllow` when using this field. The combined list has the same limit as `httpsAllow`.",
+            "examples": [
+              [
+                "192.0.43.8"
+              ]
+            ]
           }
         },
         "examples": [
+          {
+            "httpsAllow": [
+              "192.0.43.7"
+            ]
+          },
+          {
+            "httpsAllowAdd": [
+              "192.0.43.8"
+            ]
+          },
+          {
+            "httpsAllow": []
+          },
+          {
+            "inbound": "boat-only",
+            "httpsAllow": [
+              "192.0.43.7",
+              "2001:500:88:200::/64"
+            ]
+          },
           {
             "mode": "deny"
           },
@@ -3238,7 +3287,7 @@
       },
       "EnvironmentNetworkPolicy": {
         "type": "object",
-        "description": "The outbound network policy that an environment gives its sandboxes.",
+        "description": "The network policy that an environment gives its sandboxes.",
         "additionalProperties": false,
         "properties": {
           "mode": {
@@ -3279,9 +3328,30 @@
                 "2001:500:88:200::/64"
               ]
             ]
+          },
+          "httpsAllow": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string"
+            },
+            "description": "Allow these public IPs or CIDR ranges on all managed HTTPS port URLs. Each sandbox that follows this environment gets the list on creation or upgrade. An empty array removes the HTTPS source limit. Omit the field to keep it. Request `include=httpsAllow` to read this list.",
+            "examples": [
+              [
+                "192.0.43.7",
+                "2001:500:88:200::/64"
+              ]
+            ]
           }
         },
         "examples": [
+          {
+            "inbound": "boat-only",
+            "httpsAllow": [
+              "192.0.43.7",
+              "2001:500:88:200::/64"
+            ]
+          },
           {
             "mode": "deny"
           },
@@ -3310,7 +3380,7 @@
       },
       "SandboxNetwork": {
         "type": "object",
-        "description": "The sandbox's outbound network policy.",
+        "description": "The sandbox's outbound, direct access and managed HTTPS settings.",
         "required": [
           "mode",
           "allow",
@@ -3340,7 +3410,7 @@
               "pending",
               "none"
             ],
-            "description": "`enforced`: the sandbox's host confirmed this policy. `pending`: saved, and not on the host yet. A running sandbox keeps its previous rules until then; a stopped one gets this policy before its next start. `none`: the mode is `open`."
+            "description": "`enforced` means boat confirmed all configured limits. `pending` means boat still needs to apply or confirm a change. A stopped sandbox gets its policy before its next start. `none` means that no network limit applies."
           },
           "inbound": {
             "type": "string",
@@ -3348,7 +3418,7 @@
               "open",
               "boat-only"
             ],
-            "description": "Who can connect to the sandbox. `open`: anyone on the internet. `boat-only`: only boat, and the addresses of `inboundAllow`; the host drops every other connection to the sandbox. `status` covers both directions."
+            "description": "Who can connect to the sandbox. `open`: anyone on the internet. `boat-only`: only boat, and the addresses of `inboundAllow`; the host drops every other connection to the sandbox. `status` covers all network settings."
           },
           "inboundAllow": {
             "type": "array",
@@ -3363,13 +3433,27 @@
               ]
             ]
           },
+          "httpsAllow": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string"
+            },
+            "description": "Canonical source IPs and CIDR ranges for all managed HTTPS port URLs. An empty array means no HTTPS source limit. Private URLs still require a token. Only present on a network policy route with `include=httpsAllow`.",
+            "examples": [
+              [
+                "192.0.43.7",
+                "2001:500:88:200::/64"
+              ]
+            ]
+          },
           "pendingReason": {
             "type": "string",
             "enum": [
               "host",
               "transfer"
             ],
-            "description": "Only with status `pending`. `host`: the host has not confirmed the policy yet. `transfer`: the host enforces the policy, and a restore or a snapshot still runs. Until it ends, the storage servers of boat stay reachable over TLS."
+            "description": "Only with status `pending`. `host`: the host or HTTPS gateway has not confirmed the policy yet. `transfer`: the host enforces the policy, and a restore or a snapshot still runs. Until it ends, the storage servers of boat stay reachable over TLS."
           },
           "apiBound": {
             "type": [
@@ -15154,6 +15238,180 @@
         }
       }
     },
+    "/sandboxes/{sandboxId}/ai-sign-in/antigravity": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Read the Google sign-in state of a sandbox",
+        "description": "Whether the Antigravity CLI on this sandbox is installed and signed in with Google. The sandbox must be running.",
+        "operationId": "antigravitySignInStatus",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sign-in state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "antigravity"
+                      ]
+                    },
+                    "installed": {
+                      "type": "boolean"
+                    },
+                    "signedIn": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Start a Google sign-in on a sandbox",
+        "description": "Starts the Google sign-in of the Antigravity harness on this sandbox and returns the link of Google. Open the link, sign in with your own Google account, then send the code that Google shows to the `complete` call. The official Antigravity CLI on the sandbox makes the link and keeps the sign-in on the sandbox: boat never reads the Google token. Only the creator of the sandbox can sign in, and not on a sandbox that the organization can use. The sign-in is for your own work only: Google forbids sharing one person's plan with other users.",
+        "operationId": "antigravitySignInStart",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sign-in link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "antigravity"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "description": "The Google sign-in page."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxId}/ai-sign-in/antigravity/complete": {
+      "post": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Finish a Google sign-in on a sandbox",
+        "description": "Gives the Antigravity CLI on the sandbox the code that Google showed after the sign-in. A sign-in that is not finished in 10 minutes is dropped.",
+        "operationId": "antigravitySignInComplete",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "description": "The code, or the full URL, that Google shows after the sign-in."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result. `signedIn` is false with a `message` when Google refused the code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "antigravity"
+                      ]
+                    },
+                    "signedIn": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
     "/sandboxes/{sandboxId}/events/stream": {
       "get": {
         "tags": [
@@ -16733,7 +16991,7 @@
           "Boat"
         ],
         "summary": "Expose a sandbox port on a public HTTPS URL",
-        "description": "Registers a stable `https://<sandbox-subdomain>-<port>.on.boat.dev` route for a port inside the sandbox and opens the sandbox firewall for it. Idempotent: calling it again for the same sandbox and port returns the same URL and token. On a sandbox with `network.inbound` `boat-only`, only a caller outside the sandbox can publish: a session, or an API key that does not live in a sandbox. The key that lives in the sandbox, and any request that a sandbox with a network policy sends, get 403 `inbound_closed`. With `public: true` the URL carries no token; the raw port stays closed.",
+        "description": "Register `https://<sandbox-subdomain>-<port>.on.boat.dev` for a port inside the sandbox. Repeat the same request for an active port to keep the URL and token. With `inbound: boat-only`, publish from outside the sandbox. Use a session or an API key that does not live in a sandbox. Requests from inside a locked sandbox return `403 inbound_closed`. With `public: true`, the URL needs no token or cookie. The managed HTTPS source list (`network.httpsAllow`) applies to both public and private URLs. Use `inbound: boat-only` to close direct access to the port.",
         "operationId": "hostPort",
         "parameters": [
           {
@@ -16798,7 +17056,7 @@
           "Boat"
         ],
         "summary": "Get a sandbox's network policy",
-        "description": "The network policy (outbound and inbound), and whether the sandbox's host enforces it. To read the inbound list, add `?include=inboundAllow`. Needs `sandbox.read`.",
+        "description": "Read outbound, direct access and managed HTTPS settings and their enforcement status. Request source lists with `?include=inboundAllow,httpsAllow`. Needs `sandbox.read`.",
         "operationId": "getNetworkPolicy",
         "parameters": [
           {
@@ -16810,7 +17068,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The policy. The example shows an answer to `?include=inboundAllow`.",
+            "description": "The policy. The example requests `?include=inboundAllow,httpsAllow`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16830,6 +17088,9 @@
                         "inbound": "boat-only",
                         "inboundAllow": [
                           "192.0.43.7"
+                        ],
+                        "httpsAllow": [
+                          "192.0.43.8"
                         ],
                         "status": "enforced",
                         "updatedAt": "2026-11-23T12:00:00Z"
@@ -16855,8 +17116,8 @@
         "tags": [
           "Boat"
         ],
-        "summary": "Replace a sandbox's network policy",
-        "description": "Sets the policy, on a running or a stopped sandbox. The side that the request does not name (`mode` and `allow`, or `inbound` and `inboundAllow`) stays as it is. To add one address to the inbound list, send `inboundAllowAdd`. A change also ends open connections that the new policy does not allow. Commands and files keep working. SSH keeps working unless `inbound` is `boat-only` and `inboundAllow` does not cover the caller's address. Hosted ports and the desktop work in every outbound mode. Needs `network.write`, which only the `admin` preset holds. The key inside a sandbox is always refused.",
+        "summary": "Update a sandbox's network policy",
+        "description": "Set one or more network controls on a running or stopped sandbox. Omitted settings stay unchanged. Use `inboundAllowAdd` for direct connections or `httpsAllowAdd` for managed HTTPS URLs to add sources without replacing a list. Wait for `enforced` before relying on a new limit. An HTTPS change applies to new requests. Needs `network.write`. A stricter policy requires the network controls plan feature. Accounts without it receive `403 plan_required`.",
         "operationId": "setNetworkPolicy",
         "parameters": [
           {
@@ -16878,7 +17139,7 @@
         },
         "responses": {
           "200": {
-            "description": "Enforced now, or saved on a stopped sandbox and applied before its next start (`status` is then `pending`). The example shows an answer to `?include=inboundAllow`.",
+            "description": "Enforced now, or saved on a stopped sandbox and applied before its next start (`status` is then `pending`). The example requests `?include=inboundAllow,httpsAllow`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16895,6 +17156,9 @@
                         "inbound": "boat-only",
                         "inboundAllow": [
                           "192.0.43.7"
+                        ],
+                        "httpsAllow": [
+                          "192.0.43.8"
                         ],
                         "status": "enforced",
                         "updatedAt": "2026-11-23T12:00:00Z"
