@@ -831,7 +831,7 @@
               "string",
               "null"
             ],
-            "description": "Name of the sandbox environment this sandbox is running, or null if it is attached to none (a `noEnv` sandbox, or one whose environment was deleted). A sandbox freezes onto one environment version when it starts and keeps it for life, so this is what the sandbox actually holds, not what the environment says today.",
+            "description": "Name of the sandbox environment this sandbox is running. A `noEnv` sandbox reports its environment too: `noEnv` withholds your secrets, it does not detach the sandbox. To check that a sandbox holds none of your secrets, read `holdsCreatorLogins`. Null only when the sandbox is pinned to no environment version. A sandbox freezes onto one environment version when it starts and keeps it for life, so this is what the sandbox actually holds, not what the environment says today.",
             "examples": [
               "base"
             ]
