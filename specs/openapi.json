@@ -161,23 +161,6 @@
         },
         "description": "Optional fields of the answer. `caller`: on a sandbox with an inbound list, the answer holds `caller.address` and `caller.listed`. Without it, the answer has the fields that it had before."
       },
-      "IncludeFeatures": {
-        "name": "include",
-        "in": "query",
-        "required": false,
-        "style": "form",
-        "explode": false,
-        "schema": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "enum": [
-              "features"
-            ]
-          }
-        },
-        "description": "Optional fields of the answer. `features`: the answer holds `features`, each plan feature and whether this wallet has it. Without it, the answer has the fields that it had before."
-      },
       "SandboxId": {
         "name": "sandboxId",
         "in": "path",
@@ -704,7 +687,7 @@
               "use",
               "view"
             ],
-            "description": "What you may do with this sandbox. `owner`: you created it. `use`: a teammate's organization sandbox that is `shared` (see `visibility`), so you can open, run commands in, prompt, resume and stop it. `view`: a teammate's organization sandbox that is `private`, so you can see it and stop it until they share it (`POST /sandboxes/{sandboxId}/share`)."
+            "description": "What you may do with this sandbox. `owner`: you created it. `use`: a teammate's organization sandbox that is `shared` (see `visibility`), so you can open, run commands in, prompt, resume and stop it. `view`: a teammate's organization sandbox that is `private`, so you can see it and stop it until they share it (`POST /sandboxes/{sandboxId}/share`). Only the creator or organization owner can force a stop or stop a sandbox that loses its disk. This applies when snapshots are off or the creator enables zero data retention. A sandbox its creator made private (`madePrivate`) is stopped by its creator, an organization owner or an admin."
           },
           "holdsCreatorLogins": {
             "type": "boolean",
@@ -725,6 +708,13 @@
           "keyLocked": {
             "type": "boolean",
             "description": "Returned only with `include=keyLocked`. True when the customer-held key that locks this sandbox (its organization's when that key is on, else its creator's) is on."
+          },
+          "environmentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Returned only with `include=environmentId`. Id of `environment`. Two owners can each have an environment with the same name. The id is unique."
           },
           "cost": {
             "type": "object",
@@ -856,8 +846,163 @@
                 "type": "null"
               }
             ]
+          },
+          "createdByApiKey": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Only when the request has `include=createdByApiKey`. The API key the sandbox was created with, or null when it was created without one (the dashboard, the CLI signed in, Boat CI) or the key was deleted.",
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "awakeSince": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Only when the request has `include=awakeSince`. When the sandbox's current machine started: the start of the wake it is in, for \"running for\". Null while it is not up."
+          },
+          "dataExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Only when the request has `include=dataExpiresAt`. The earliest time Boat deletes the data of this stopped sandbox: its stop plus the retention days, later while the account is exempt. Null while it is not stopped, has snapshots off, its data is already deleted (`dataExpiredAt`), or retention is off. Saved snapshots never expire."
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only when the request has `include=variables`. The names of the variables set on the sandbox itself (`env` at create or fork), sorted. Never their values. Variables of its environment are not in it."
+          },
+          "ipv6": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only when the request has `include=ipv6`. The IPv6 address of the sandbox's current machine, or null while it has none."
+          },
+          "madePrivate": {
+            "type": "boolean",
+            "description": "Only when the request has `include=madePrivate`. True when its creator made it private: `POST /sandboxes/{sandboxId}/unshare`, `visibility: private` at create, or the organization's `newSandboxesPrivate` default. A teammate then stops it only as an organization owner or admin. False on a personal sandbox."
           }
         }
+      },
+      "SandboxPeriodsResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "sandboxId",
+              "since",
+              "until",
+              "periods",
+              "hasMore"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "sandbox.periods"
+              },
+              "sandboxId": {
+                "type": "string"
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Start of the window: `since`, or the creation of the sandbox."
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time",
+                "description": "End of the window: `until`, or now."
+              },
+              "periods": {
+                "type": "array",
+                "description": "The wakes that touch the window, newest first. A wake that began before `since` keeps its real start.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "start",
+                    "end",
+                    "first",
+                    "stop"
+                  ],
+                  "properties": {
+                    "start": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the sandbox started."
+                    },
+                    "end": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When it stopped or went down. Null while the sandbox is up now."
+                    },
+                    "first": {
+                      "type": "boolean",
+                      "description": "True for the first wake of the sandbox, which began when it was created or forked."
+                    },
+                    "stop": {
+                      "description": "The stop request that ended this wake (`POST /sandboxes/{sandboxId}/stop`, `boat stop`, the dashboard). Null when something else ended it: auto-stop, a plan limit, a failure or Boat. Read it with `GET /sandboxes/{sandboxId}/stops/{stopId}`.",
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "requestedAt"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "examples": [
+                                "stop_3f9a1c2e7b4d5a60"
+                              ]
+                            },
+                            "requestedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "hasMore": {
+                "type": "boolean",
+                "description": "More wakes are older than the last one. Read them with `until` set to its `start`."
+              }
+            }
+          }
+        ]
       },
       "StopOperation": {
         "type": "object",
@@ -993,6 +1138,15 @@
           "usage": {
             "$ref": "#/components/schemas/ApiKeyRequestUsage"
           },
+          "running": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only when the request has `include=running`. The sandboxes this key created that are up now."
+          },
+          "cost": {
+            "$ref": "#/components/schemas/ApiKeyCost",
+            "description": "Only when the request has `include=cost`."
+          },
           "resources": {
             "$ref": "#/components/schemas/ApiKeyResourceTotals"
           },
@@ -1090,6 +1244,31 @@
           "windowDays": {
             "type": "integer",
             "const": 30
+          }
+        }
+      },
+      "ApiKeyCost": {
+        "type": "object",
+        "required": [
+          "since",
+          "seconds",
+          "dollars"
+        ],
+        "description": "Only when the request has `include=cost`. Machine time of the sandboxes this key created, this calendar month (UTC), at list price. Same meter as `GET /sandboxes/{sandboxId}/usage`.",
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The first moment of the month, UTC."
+          },
+          "seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Billable machine-seconds, the size multiplier applied."
+          },
+          "dollars": {
+            "type": "number",
+            "minimum": 0
           }
         }
       },
@@ -1464,6 +1643,23 @@
           "contents": {
             "type": "string",
             "description": "Secret file contents. Treat as sensitive."
+          }
+        }
+      },
+      "SealedJson": {
+        "type": "object",
+        "required": [
+          "$sealedJson"
+        ],
+        "additionalProperties": false,
+        "description": "A JSON value sealed with your customer key. Only your key opens it. The SDKs and the boat CLI open it for you.",
+        "properties": {
+          "$sealedJson": {
+            "type": "string",
+            "description": "A `bk1.` envelope of the value's JSON text.",
+            "examples": [
+              "bk1.kw_..."
+            ]
           }
         }
       },
@@ -2089,6 +2285,10 @@
         "type": "object",
         "description": "Options for provisioning a new cloud computer.",
         "properties": {
+          "requireDiskRetention": {
+            "type": "boolean",
+            "description": "Reject creation with HTTP 409 if snapshots are off or zero data retention is on. The creator can still change zero data retention later."
+          },
           "type": {
             "type": "string",
             "enum": [
@@ -2122,11 +2322,18 @@
             "description": "Key-value labels, for example your session id. Filter on them with `GET /sandboxes?label=key=value`. At most 20 labels. Keys match `[A-Za-z0-9][A-Za-z0-9._/-]{0,62}`; values are strings of at most 256 bytes."
           },
           "env": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Per-sandbox environment variables injected into the sandbox's tool environment, on top of the account environment's variables (per-sandbox values win on conflicts). Keys must match `[A-Za-z_][A-Za-z0-9_]{0,127}`; at most 100 variables and 64KB total. Reserved names (`ASCII_TOKEN`, `ASCII_API_URL`, `AGENT_ID`, `PRODUCT_MODE`, `ENVIRONMENT_ID`, `BOAT_ID`, `SERVICE_PREVIEW_TOKEN`, `BOAT_CLI_TOKEN`) are rejected with `invalid_env`. Forked sandboxes inherit the source sandbox's env unless the fork request supplies its own `env`."
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              {
+                "$ref": "#/components/schemas/SealedJson"
+              }
+            ],
+            "description": "Per-sandbox environment variables injected into the sandbox's tool environment, on top of the account environment's variables (per-sandbox values win on conflicts). Keys must match `[A-Za-z_][A-Za-z0-9_]{0,127}`; at most 100 variables and 64KB total. Reserved names (`ASCII_TOKEN`, `ASCII_API_URL`, `AGENT_ID`, `PRODUCT_MODE`, `ENVIRONMENT_ID`, `BOAT_ID`, `SERVICE_PREVIEW_TOKEN`, `BOAT_CLI_TOKEN`) are rejected with `invalid_env`. Forked sandboxes inherit the source sandbox's env unless the fork request supplies its own `env`. With your customer key on, send the map sealed on your device as `{\"$sealedJson\": \"bk1...\"}`: a plain map answers 409 `customer_key_on`. The SDKs and the boat CLI seal it for you."
           },
           "environment": {
             "type": "string",
@@ -2299,6 +2506,10 @@
         "type": "object",
         "description": "Options for stopping a sandbox.",
         "properties": {
+          "requireDiskRetention": {
+            "type": "boolean",
+            "description": "Reject the stop with HTTP 409 if the current policy erases the disk on stop. This check does not prevent later policy changes or protect unsaved changes during a forced stop."
+          },
           "force": {
             "type": "boolean",
             "default": false,
@@ -2810,13 +3021,21 @@
           },
           "envContents": {
             "type": "string",
-            "description": "The latest version's .env-style content. Treat as sensitive."
+            "description": "The latest version's .env-style content. Treat as sensitive. With your customer key on, a `bk1.` envelope that only your key opens, unless the request carried your key."
           },
           "secretFiles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SecretFile"
-            }
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SecretFile"
+                }
+              },
+              {
+                "$ref": "#/components/schemas/SealedJson"
+              }
+            ],
+            "description": "The latest version's secret files. With your customer key on, the whole list is one sealed value that only your key opens, unless the request carried your key."
           },
           "selectedRepositories": {
             "type": "array",
@@ -2952,15 +3171,27 @@
               }
             ]
           },
+          "basedOnVersion": {
+            "type": "integer",
+            "description": "The `latestVersionNumber` you read and edited. When the environment has a newer version, the save changes nothing and answers 409 `version_conflict` with `latestVersionNumber`. Read the environment again, apply your edit and save again. Not an integer: 400 `invalid_request`."
+          },
           "envContents": {
             "type": "string",
-            "description": "Full .env-style content for the new version."
+            "description": "Full .env-style content for the new version. With your customer key on, send it sealed on your device as one `bk1.` envelope: plain text answers 409 `customer_key_on`."
           },
           "secretFiles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SecretFile"
-            }
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SecretFile"
+                }
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Full list of secret files for the new version. With your customer key on, send the JSON list sealed on your device as one `bk1.` envelope string: a plain list answers 409 `customer_key_on`."
           },
           "repositories": {
             "type": "array",
@@ -3046,9 +3277,10 @@
                     "network_policy_unsupported",
                     "network_policy_agent_outdated",
                     "network_policy_pending",
-                    "upgrade_failed"
+                    "upgrade_failed",
+                    "owned_by_your_key"
                   ],
-                  "description": "`network_policy_unsupported`: its host cannot enforce a policy yet. `network_policy_agent_outdated`: its agent is from before network policies. For both, stop the sandbox, then upgrade again. `network_policy_pending`: its host did not confirm the policy in time. `upgrade_failed`: another failure."
+                  "description": "`network_policy_unsupported`: its host cannot enforce a policy yet. `network_policy_agent_outdated`: its agent is from before network policies. For both, stop the sandbox, then upgrade again. `network_policy_pending`: its host did not confirm the policy in time. `upgrade_failed`: another failure. `owned_by_your_key`: the sandbox runs owned by your customer key, so boat cannot push to it. Your client pushes the new version, sealed. Or stop the sandbox: it takes the new version at its next start."
                 },
                 "message": {
                   "type": "string"
@@ -3093,6 +3325,30 @@
             "examples": [
               "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... user@host"
             ]
+          }
+        }
+      },
+      "TerminalRequest": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "The `sessionId` of an earlier answer, to reconnect to that shell. Omit it for a new shell.",
+            "examples": [
+              "0f5e1b7a-3c2d-4e8f-9a10-b2c3d4e5f607"
+            ]
+          },
+          "cols": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Columns of a new shell. Default 80."
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Rows of a new shell. Default 24."
           }
         }
       },
@@ -3503,6 +3759,18 @@
                     "type": "string",
                     "description": "Your account id."
                   },
+                  "createdAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time",
+                    "description": "Only when the request has `include=createdAt`. When the account was created."
+                  },
+                  "reopenable": {
+                    "type": "boolean",
+                    "description": "Only when the request has `include=reopenable`. True when the account is closed and a reopen brings it back. False when it is open, suspended, or its erasure was accepted."
+                  },
                   "login": {
                     "type": "string"
                   },
@@ -3647,6 +3915,7 @@
             "type": "string",
             "enum": [
               "owner",
+              "admin",
               "member"
             ]
           },
@@ -3757,6 +4026,79 @@
           },
           {
             "$ref": "#/components/schemas/LimitsFields"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "startsByHour": {
+                "type": "array",
+                "description": "Only when the request has `include=startsByHour`. Starts that count against the start limits, per clock hour (UTC) of the last 24 hours, oldest first. The last entry is the current hour.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "at",
+                    "starts"
+                  ],
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "Start of the hour."
+                    },
+                    "starts": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              },
+              "pastDue": {
+                "type": "boolean",
+                "description": "Only when the request has `include=pastDue`. True when the plan's last payment failed and no gift is in force: the plan gives no machine time until it is paid. `subscriptionStatus` reads `gifted` then while the wallet holds money."
+              },
+              "trialBlocked": {
+                "type": "boolean",
+                "description": "Only when the request has `include=trialBlocked`. True when boat refused a free trial for this account and no plan or payment is in force yet."
+              },
+              "nextSeat": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Only when the request has `include=nextSeat`. Limits that one more seat on this organization's current plan grants, or null when the wallet is not on a seat-stackable organization plan or is already at the maximum seat count.",
+                "required": [
+                  "startsPerMinute",
+                  "startsPerHour",
+                  "startsPerDay",
+                  "maxActiveSandboxes"
+                ],
+                "properties": {
+                  "startsPerMinute": {
+                    "type": "integer"
+                  },
+                  "startsPerHour": {
+                    "type": "integer"
+                  },
+                  "startsPerDay": {
+                    "type": "integer"
+                  },
+                  "maxActiveSandboxes": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "linearSeats": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Only when the request has `include=nextSeat`. How many of the organization's seats date from before 2026-10-28. Those seats stack every limit in full on every plan. 0 for a personal account."
+              },
+              "startRateMultiplier": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "Only when the request has `include=nextSeat`. The raise that Boat gives this wallet on every start limit. Each plan's start limit at the wallet's seats is multiplied by it and rounded. 1 without a raise."
+              }
+            }
           }
         ]
       },
@@ -3797,6 +4139,47 @@
               },
               "pageInfo": {
                 "$ref": "#/components/schemas/PageInfo"
+              }
+            }
+          }
+        ]
+      },
+      "RepoBranchesResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "branches"
+            ],
+            "properties": {
+              "success": {
+                "type": "boolean"
+              },
+              "branches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "examples": [
+                        "main"
+                      ]
+                    },
+                    "sha": {
+                      "type": "string"
+                    },
+                    "protected": {
+                      "type": "boolean"
+                    }
+                  }
+                }
               }
             }
           }
@@ -3924,6 +4307,350 @@
                   "dollars": {
                     "type": "number",
                     "description": "seconds / secondsPerDollar, at list price."
+                  }
+                }
+              },
+              "counts": {
+                "type": "object",
+                "description": "Only with `include=counts`. The sandboxes per state under every filter of the request but `state` and `cursor`, for a state switch.",
+                "required": [
+                  "total",
+                  "states"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "integer",
+                    "description": "All of them."
+                  },
+                  "states": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer"
+                    },
+                    "description": "The count per `state`, for the states that have one, for example `{ \"running\": 3, \"archived\": 41 }`."
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "AgentActivityResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "since",
+              "harnesses",
+              "working"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "agent.activity"
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "30 days ago. Prompts from then on count."
+              },
+              "harnesses": {
+                "type": "array",
+                "description": "One entry per coding agent that ran a prompt since `since`, the most recently used first.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "harness",
+                    "working",
+                    "sandboxes",
+                    "prompts",
+                    "lastUsedAt"
+                  ],
+                  "properties": {
+                    "harness": {
+                      "type": "string",
+                      "examples": [
+                        "claude-code",
+                        "codex"
+                      ],
+                      "description": "The agent the prompt ran on. `unknown` when boat does not know it."
+                    },
+                    "working": {
+                      "type": "integer",
+                      "description": "Its prompts running now."
+                    },
+                    "sandboxes": {
+                      "type": "integer",
+                      "description": "Sandboxes it ran a prompt in since `since`."
+                    },
+                    "prompts": {
+                      "type": "integer"
+                    },
+                    "lastUsedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When its newest prompt was sent."
+                    }
+                  }
+                }
+              },
+              "working": {
+                "type": "array",
+                "description": "The prompts running now, newest first. Each names its sandbox, so a sandbox shows the agent working in it.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "sandboxId",
+                    "sandboxName",
+                    "harness",
+                    "promptId",
+                    "prompt",
+                    "startedAt"
+                  ],
+                  "properties": {
+                    "sandboxId": {
+                      "type": "string"
+                    },
+                    "sandboxName": {
+                      "type": "string"
+                    },
+                    "harness": {
+                      "type": "string"
+                    },
+                    "promptId": {
+                      "type": "string",
+                      "description": "Read it with `GET /sandboxes/{sandboxId}/prompts/{promptId}`."
+                    },
+                    "prompt": {
+                      "type": "string",
+                      "description": "The first 80 characters of the prompt."
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the prompt was sent."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "SpendResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "since",
+              "until",
+              "seconds",
+              "dollars",
+              "creators"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "spend.info"
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "The start of the current billing period, at most 31 days ago."
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Now."
+              },
+              "seconds": {
+                "type": "integer",
+                "description": "Billable machine-seconds of all creators, the size multiplier applied."
+              },
+              "dollars": {
+                "type": "number",
+                "description": "`seconds` at list price."
+              },
+              "creators": {
+                "type": "array",
+                "description": "Who started the sandboxes that ran, the biggest spend first. Creators with no spend are left out.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "name",
+                    "sandboxes",
+                    "seconds",
+                    "dollars"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "member",
+                        "api_key",
+                        "ci"
+                      ],
+                      "description": "`ci`: a CI runner sandbox. `api_key`: made with an API key. `member`: made by a person."
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "member: the account id. api_key: the key id. ci: the repository, owner/name."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "The person's name, the key's name, or the repository."
+                    },
+                    "sandboxes": {
+                      "type": "integer",
+                      "description": "Its sandboxes that ran since `since`."
+                    },
+                    "seconds": {
+                      "type": "integer"
+                    },
+                    "dollars": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "SandboxActivityResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "timeZone",
+              "since",
+              "until",
+              "ran",
+              "runSeconds",
+              "hours",
+              "days"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "sandbox.activity"
+              },
+              "timeZone": {
+                "type": "string",
+                "description": "The time zone the days are in, as asked with `tz`.",
+                "examples": [
+                  "Europe/Berlin"
+                ]
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Midnight in `timeZone` that starts the first day, 13 days before today."
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Now."
+              },
+              "ran": {
+                "type": "integer",
+                "description": "Sandboxes that ran at some moment from `since` to now. Each counts once, so this is not the sum of the days."
+              },
+              "runSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Wall-clock seconds those sandboxes ran from `since` to now, added up. Not billable seconds: no size multiplier."
+              },
+              "hours": {
+                "type": "array",
+                "description": "Every hour from `since` to now, oldest first. The last one is the current hour.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "at",
+                    "running"
+                  ],
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "Start of the hour."
+                    },
+                    "running": {
+                      "type": "integer",
+                      "description": "Sandboxes that ran at some moment of this hour."
+                    }
+                  }
+                }
+              },
+              "days": {
+                "type": "array",
+                "description": "The last 14 calendar days in `timeZone`, oldest first, today last.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "date",
+                    "at",
+                    "ran",
+                    "running"
+                  ],
+                  "properties": {
+                    "date": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "The day in `timeZone`."
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "Midnight in `timeZone` that starts the day."
+                    },
+                    "ran": {
+                      "type": "integer",
+                      "description": "Sandboxes that ran at some moment of this day."
+                    },
+                    "running": {
+                      "type": "integer",
+                      "description": "Of those, the ones running now."
+                    }
+                  }
+                }
+              },
+              "day": {
+                "type": "object",
+                "description": "Only with `day`. The sandboxes that ran at some moment of that day, deleted ones too.",
+                "required": [
+                  "date",
+                  "sandboxIds",
+                  "hasMore"
+                ],
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "The day asked for."
+                  },
+                  "sandboxIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Their ids, sorted, at most 1,000."
+                  },
+                  "hasMore": {
+                    "type": "boolean",
+                    "description": "More than 1,000 ran: the list stops at 1,000."
                   }
                 }
               }
@@ -4916,6 +5643,87 @@
           }
         ]
       },
+      "FileChangesResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "checkouts",
+              "truncated"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "file.changes"
+              },
+              "success": {
+                "type": "boolean"
+              },
+              "checkouts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "path",
+                    "branch",
+                    "changes"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "Absolute path of the checkout's work tree."
+                    },
+                    "branch": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Null on a detached HEAD."
+                    },
+                    "changes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "path",
+                          "status"
+                        ],
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "description": "Absolute path on the sandbox."
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "added",
+                              "modified",
+                              "deleted",
+                              "renamed",
+                              "untracked"
+                            ]
+                          },
+                          "from": {
+                            "type": "string",
+                            "description": "The path it was renamed from. Present only when `status` is `renamed`."
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "True when the answer is not complete: more than 5,000 changes, a checkout too large or too slow to read, or a search for checkouts that ran out of time. What is missing is left out."
+              }
+            }
+          }
+        ]
+      },
       "FileFolderRequest": {
         "type": "object",
         "required": [
@@ -5157,6 +5965,52 @@
               "expiresAt": {
                 "type": "string",
                 "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "SnapshotFileUrlRequest": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "default": "",
+            "description": "File or folder path inside the snapshot, as in `GET /snapshots/{snapshotId}/files`. Empty for the whole snapshot."
+          }
+        }
+      },
+      "SnapshotFileUrlResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "url",
+              "path",
+              "expiresAt"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "snapshot.download_url"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "description": "The signed URL. GET it with no Authorization header."
+              },
+              "path": {
+                "type": "string",
+                "description": "The path the URL is bound to."
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "The URL starts no download after this time. A download that started before it runs to the end."
               }
             }
           }
@@ -6276,6 +7130,45 @@
           }
         ]
       },
+      "BrowserRequest": {
+        "type": "object",
+        "description": "Optional. The dashboard and most callers send no body.",
+        "properties": {
+          "chromeProfileDir": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "An absolute path on the sandbox, outside system directories, for the Chrome profile to stream, for example `/home/user/chrome-profiles/work`. Leave it out for the default profile."
+          }
+        }
+      },
+      "BrowserResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "success",
+              "browserUrl"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "browser.url"
+              },
+              "success": {
+                "type": "boolean"
+              },
+              "browserUrl": {
+                "type": "string",
+                "format": "uri",
+                "description": "Secret-bearing URL that streams only the sandbox's Chrome window. Redact it from logs."
+              }
+            }
+          }
+        ]
+      },
       "HostPortResponse": {
         "allOf": [
           {
@@ -6315,6 +7208,112 @@
               "localhost": {
                 "type": "boolean",
                 "description": "The sandbox relays the URL to a service that listens on localhost only."
+              }
+            }
+          }
+        ]
+      },
+      "HostedPort": {
+        "type": "object",
+        "required": [
+          "port",
+          "url",
+          "isProtected",
+          "access",
+          "localhost",
+          "title",
+          "createdAt"
+        ],
+        "properties": {
+          "port": {
+            "type": "integer"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "description": "What `POST /sandboxes/{id}/host` answers for the port. Carries the `_token` query parameter unless the port is public; redact from logs. Null while its route is not registered yet."
+          },
+          "isProtected": {
+            "type": "boolean"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "private",
+              "public"
+            ]
+          },
+          "localhost": {
+            "type": "boolean",
+            "description": "The sandbox relays the URL to a service that listens on localhost only."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display title for the hosted port."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the port was hosted the first time."
+          }
+        }
+      },
+      "HostedPortListResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "ports"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "examples": [
+                  "port.list"
+                ]
+              },
+              "ports": {
+                "type": "array",
+                "description": "Oldest first.",
+                "items": {
+                  "$ref": "#/components/schemas/HostedPort"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "UnhostPortResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "port"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "examples": [
+                  "port.unhosted"
+                ]
+              },
+              "success": {
+                "type": "boolean"
+              },
+              "port": {
+                "type": "integer"
               }
             }
           }
@@ -6399,6 +7398,45 @@
                 "examples": [
                   "192.0.43.7"
                 ]
+              }
+            }
+          }
+        ]
+      },
+      "TerminalResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "sessionId",
+              "url",
+              "ticket",
+              "expiresAt"
+            ],
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "description": "The shell's id. Send it again to reconnect to this shell."
+              },
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "description": "The WebSocket URL to open. It holds no secret.",
+                "examples": [
+                  "wss://boat.dev/api/v1/sandboxes/bx_1a2b3c4d/terminal/socket"
+                ]
+              },
+              "ticket": {
+                "type": "string",
+                "description": "Secret. Send it as the first message on the socket. It works once and for 60 seconds. Redact from logs."
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the ticket stops working."
               }
             }
           }
@@ -7224,7 +8262,7 @@
       },
       "CiJobState": {
         "type": "string",
-        "description": "queued and running are active. failed = boat could not start a sandbox; refused = boat never runs it (unknown label, public repository).",
+        "description": "queued and running are active. failed = boat could not start a sandbox; refused = boat never runs it (unknown label, public repository); paused = a start limit of the plan stopped it, re-run it later.",
         "enum": [
           "queued",
           "running",
@@ -7233,8 +8271,37 @@
           "cancelled",
           "skipped",
           "failed",
-          "refused"
+          "refused",
+          "paused"
         ]
+      },
+      "CiRerun": {
+        "type": "object",
+        "required": [
+          "command",
+          "url",
+          "ready"
+        ],
+        "description": "The re-run of a run whose job boat refused or paused. GitHub never gives that job back by itself.",
+        "properties": {
+          "command": {
+            "type": "string",
+            "examples": [
+              "gh run rerun 9100000123 --failed --repo acme/api"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The job on GitHub."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "True once GitHub ended the job. Before that GitHub still shows it as queued. The command works once every job of the run has ended."
+          }
+        }
       },
       "CiJob": {
         "type": "object",
@@ -7385,6 +8452,17 @@
               "null"
             ],
             "description": "Sandbox time of the job at the size's rate."
+          },
+          "rerun": {
+            "description": "Only when the request has `include=rerun`. Set for a refused or paused job, else null. Null for a runs-on label boat does not know: a re-run reads the same workflow file, so boat refuses it again.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CiRerun"
+              }
+            ]
           }
         }
       },
@@ -7617,7 +8695,8 @@
                     "enum": [
                       "all",
                       "active",
-                      "failed"
+                      "failed",
+                      "paused"
                     ]
                   }
                 }
@@ -7695,6 +8774,159 @@
                 "items": {
                   "$ref": "#/components/schemas/CiJob"
                 }
+              },
+              "repos": {
+                "type": "array",
+                "description": "Only when the request has `include=repos`. The last 7 days per repository, in the account and repo scope, from every job (`jobs` stops at `limit`). Most runs first.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "repo",
+                    "runs",
+                    "failed",
+                    "costDollars"
+                  ],
+                  "properties": {
+                    "repo": {
+                      "type": "string",
+                      "examples": [
+                        "acme/api"
+                      ]
+                    },
+                    "runs": {
+                      "type": "integer",
+                      "description": "Jobs in the last 7 days."
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "description": "Jobs that failed on GitHub, never started, or that boat refused."
+                    },
+                    "costDollars": {
+                      "type": "number",
+                      "description": "Sandbox time of these jobs at each size's rate."
+                    }
+                  }
+                }
+              },
+              "snapshotJobs": {
+                "type": "array",
+                "description": "Only with `include=snapshotJobs`. Run counts per saved snapshot and job for the last 7 days. The most recent job comes first. The job list limit does not apply.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "snapshot",
+                    "repo",
+                    "workflowName",
+                    "jobName",
+                    "runs"
+                  ],
+                  "properties": {
+                    "snapshot": {
+                      "type": "string"
+                    },
+                    "repo": {
+                      "type": "string"
+                    },
+                    "workflowName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "jobName": {
+                      "type": "string"
+                    },
+                    "runs": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              },
+              "jobStats": {
+                "type": "array",
+                "description": "Only when the request has `include=jobStats`. The last 7 days per job (repository, workflow and job name), in the account and repo scope, from every job (`jobs` stops at `limit`). Most runs first.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "repo",
+                    "workflowName",
+                    "jobName",
+                    "runs",
+                    "finished",
+                    "passed",
+                    "failed",
+                    "costDollars",
+                    "medianRunSeconds",
+                    "medianWaitSeconds"
+                  ],
+                  "properties": {
+                    "repo": {
+                      "type": "string",
+                      "examples": [
+                        "acme/api"
+                      ]
+                    },
+                    "workflowName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "examples": [
+                        "ci"
+                      ]
+                    },
+                    "jobName": {
+                      "type": "string",
+                      "examples": [
+                        "test"
+                      ]
+                    },
+                    "runs": {
+                      "type": "integer",
+                      "description": "Jobs in the last 7 days."
+                    },
+                    "finished": {
+                      "type": "integer",
+                      "description": "Jobs that passed or failed on GitHub."
+                    },
+                    "passed": {
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "description": "Jobs that failed on GitHub, never started, or that boat refused."
+                    },
+                    "costDollars": {
+                      "type": "number",
+                      "description": "Sandbox time of these jobs at each size's rate."
+                    },
+                    "medianRunSeconds": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Median run time of the jobs that passed."
+                    },
+                    "medianWaitSeconds": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Median wait for a runner, of the jobs that started."
+                    }
+                  }
+                }
+              },
+              "pausedRuns": {
+                "type": "array",
+                "description": "Only when the request has `include=pausedRuns`. Up to 3 runs to re-run, one per run, for the paused jobs in scope.",
+                "items": {
+                  "$ref": "#/components/schemas/CiRerun"
+                }
+              },
+              "orgApp": {
+                "type": "boolean",
+                "description": "Only when the request has `include=orgApp`. True when this server offers Boat CI for orgs, the second GitHub app (`POST /ci/connect` with `orgApp`)."
               }
             }
           }
@@ -7717,6 +8949,78 @@
               },
               "job": {
                 "$ref": "#/components/schemas/CiJob"
+              },
+              "runner": {
+                "description": "Only when the request has `include=runner`. CPU and memory of the job's sandbox while the job ran, from the 30-second samples boat keeps 7 days. `series` is averaged to at most 120 points; the peaks read every sample. Null when no sample is kept: the job is older, never started, or its sandbox has monitoring off.",
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "series",
+                      "cpuPctMax",
+                      "memPctMax",
+                      "memUsedMBMax",
+                      "memTotalMB"
+                    ],
+                    "properties": {
+                      "series": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "at",
+                            "cpuPct",
+                            "memPct",
+                            "memUsedMB"
+                          ],
+                          "properties": {
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "cpuPct": {
+                              "type": "number"
+                            },
+                            "memPct": {
+                              "type": "number"
+                            },
+                            "memUsedMB": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "cpuPctMax": {
+                        "type": "number",
+                        "description": "The highest 30-second sample. `series` averages a run over an hour down, so its points can be lower."
+                      },
+                      "memPctMax": {
+                        "type": "number",
+                        "description": "The highest sample."
+                      },
+                      "memUsedMBMax": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "description": "The most memory used in one sample."
+                      },
+                      "memTotalMB": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "description": "The memory of the sandbox."
+                      }
+                    }
+                  }
+                ]
               }
             }
           }
@@ -8522,6 +9826,25 @@
               },
               "dollars": {
                 "type": "number"
+              },
+              "charged": {
+                "type": "object",
+                "required": [
+                  "seconds",
+                  "dollars"
+                ],
+                "description": "Only when the request has `include=charged`, without `profile`. What the AI proxy cost the wallet from `since`: the daily fee and the requests.",
+                "properties": {
+                  "seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Wallet units (100,000 per dollar)."
+                  },
+                  "dollars": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
               }
             }
           }
@@ -8825,6 +10148,111 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "starts": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only when the request has `include=starts`. Sandboxes ever created from this saved snapshot in the account or organization that owns the name, deleted ones included."
+          },
+          "savedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Only when the request has `include=origin`. When the current disk was saved. A re-save changes it when it is ready; `createdAt` keeps the first save. null while the name has no disk."
+          },
+          "savedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only when the request has `include=origin`. Name of the person who saved the current disk, as `createdBy` of a sandbox. null while the name has no disk."
+          },
+          "savedById": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only when the request has `include=origin`. Account id of that person."
+          },
+          "environment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only when the request has `include=origin`. Environment the source sandbox was on at the save. null when it was on none, or for a save from before this was recorded."
+          },
+          "environmentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only when the request has `include=origin`. Id of that environment. Two environments in different accounts can have the same name: this id tells which one."
+          },
+          "environmentVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Only when the request has `include=origin`. Version number of that environment."
+          },
+          "noEnv": {
+            "type": "boolean",
+            "description": "Only when the request has `include=origin`. The source sandbox had no environment values. A sandbox created from it in the account that owns the name gets none either."
+          },
+          "network": {
+            "description": "Only when the request has `include=origin`. The network policy saved with the disk. A sandbox created from it copies a policy of its own. null for a save from before network policies (open, follows its environment).",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "mode",
+                  "allow",
+                  "inbound",
+                  "inboundAllowCount",
+                  "fromEnvironment"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "deny",
+                      "allow"
+                    ],
+                    "description": "Outbound mode."
+                  },
+                  "allow": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Hosts and ranges it may reach. Empty unless `mode` is `allow`."
+                  },
+                  "inbound": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "boat-only"
+                    ],
+                    "description": "`boat-only`: closed to the internet."
+                  },
+                  "inboundAllowCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Addresses that may still reach it while `inbound` is `boat-only`. The list itself is not shown."
+                  },
+                  "fromEnvironment": {
+                    "type": "boolean",
+                    "description": "true: the policy came from its environment. false: it was set on the sandbox."
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -9466,6 +10894,159 @@
           }
         ]
       },
+      "SnapshotCompareSide": {
+        "type": "object",
+        "required": [
+          "snapshotId",
+          "takenAt"
+        ],
+        "properties": {
+          "snapshotId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "takenAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the snapshot was captured."
+          }
+        }
+      },
+      "SnapshotChange": {
+        "type": "object",
+        "required": [
+          "path",
+          "kind",
+          "status"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path relative to the snapshot root, in the same form as `tree` entries."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "file",
+              "symlink"
+            ],
+            "description": "The kind in the newer snapshot. For a removed path, the kind in the older snapshot."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "added",
+              "removed",
+              "modified"
+            ],
+            "description": "What happened to the path from the older snapshot to the newer one."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Size in the newer snapshot, in bytes. Not set for a removed path."
+          },
+          "previousSize": {
+            "type": "integer",
+            "description": "Size in the older snapshot, in bytes. Not set for an added path."
+          }
+        }
+      },
+      "SnapshotCompareResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "snapshotId",
+              "sandboxId",
+              "older",
+              "newer",
+              "available",
+              "truncated",
+              "counts",
+              "changes"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "snapshot.compare"
+              },
+              "snapshotId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The snapshot in the path."
+              },
+              "sandboxId": {
+                "type": "string",
+                "description": "The sandbox of the snapshot in the path."
+              },
+              "older": {
+                "description": "The snapshot captured first. `null` when `reason` is `nothing_to_compare`.",
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SnapshotCompareSide"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "newer": {
+                "$ref": "#/components/schemas/SnapshotCompareSide"
+              },
+              "available": {
+                "type": "boolean",
+                "description": "`false` when the two snapshots cannot be compared; see `reason`."
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "legacy_snapshot",
+                  "volume_snapshot",
+                  "inventory_too_large",
+                  "inventory_unreadable",
+                  "inventory_missing",
+                  "nothing_to_compare"
+                ],
+                "description": "Why the comparison is unavailable, when `available` is `false`. `nothing_to_compare`: the request has no `with` and the sandbox has no other snapshot."
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "`true` when the list of changes was capped; `counts` still holds every change."
+              },
+              "counts": {
+                "type": "object",
+                "required": [
+                  "added",
+                  "removed",
+                  "modified"
+                ],
+                "description": "Number of changed paths per status. Exact, also when `truncated` is `true`.",
+                "properties": {
+                  "added": {
+                    "type": "integer"
+                  },
+                  "removed": {
+                    "type": "integer"
+                  },
+                  "modified": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "changes": {
+                "type": "array",
+                "description": "The changed files and symlinks, sorted by path.",
+                "items": {
+                  "$ref": "#/components/schemas/SnapshotChange"
+                }
+              }
+            }
+          }
+        ]
+      },
       "SnapshotChunk": {
         "type": "object",
         "required": [
@@ -9794,6 +11375,7 @@
           "enabled",
           "key",
           "rotation",
+          "lockedDataWithoutActiveKey",
           "keys",
           "passkeys"
         ],
@@ -9828,6 +11410,12 @@
               "object",
               "null"
             ],
+            "required": [
+              "id",
+              "publicKey",
+              "fingerprint",
+              "createdAt"
+            ],
             "properties": {
               "id": {
                 "type": "string"
@@ -9849,6 +11437,9 @@
               "object",
               "null"
             ],
+            "required": [
+              "remaining"
+            ],
             "properties": {
               "remaining": {
                 "type": "integer",
@@ -9859,10 +11450,46 @@
           "lockedDataWithoutActiveKey": {
             "type": "integer"
           },
+          "oldKeys": {
+            "type": "array",
+            "description": "Older keys that still lock data no rotation moves (a key turned off, then another turned on). Only that key file opens it: move it to the key in use with `POST /account/key/rotation/wraps`.",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "publicKey",
+                "fingerprint",
+                "dataKeys"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "publicKey": {
+                  "type": "string"
+                },
+                "fingerprint": {
+                  "type": "string"
+                },
+                "dataKeys": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "keys": {
             "type": "array",
             "items": {
               "type": "object",
+              "required": [
+                "id",
+                "publicKey",
+                "fingerprint",
+                "createdAt",
+                "retiredAt",
+                "active",
+                "dataKeys"
+              ],
               "properties": {
                 "id": {
                   "type": "string"
@@ -9897,6 +11524,12 @@
             "type": "array",
             "items": {
               "type": "object",
+              "required": [
+                "id",
+                "label",
+                "createdAt",
+                "lastUsedAt"
+              ],
               "properties": {
                 "id": {
                   "type": "string"
@@ -10314,6 +11947,19 @@
         "summary": "Get current Boat user",
         "description": "Returns GitHub identity for the authenticated Boat account.",
         "operationId": "me",
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "createdAt"
+              ]
+            },
+            "description": "Comma-separated. `createdAt` adds when the account was created. `reopenable` adds whether a closed account can reopen."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Current user information.",
@@ -10755,7 +12401,89 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CustomerKeyStatus"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CustomerKeyStatus"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ownerRotation": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "Your running sandboxes start to move to the key's owner key, in the background.",
+                          "properties": {
+                            "started": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "removedAiCredentials": {
+                          "type": "array",
+                          "description": "The AI keys and logins boat deleted for this account. Enter them again on your side.",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "removedSetupScripts": {
+                          "type": "array",
+                          "description": "The repository setup scripts boat removed, one per environment and repository. `script` is the text, given once. `sealedEnvelope` is boat's copy, a `bk1.` envelope that the data key in `wrap` opens. `sealedScript` is an older copy, an age file to your key (base64).",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "environment",
+                              "environmentId",
+                              "version",
+                              "repository"
+                            ],
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "environmentId": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer"
+                              },
+                              "repository": {
+                                "type": "string"
+                              },
+                              "script": {
+                                "type": "string"
+                              },
+                              "sealedScript": {
+                                "type": "string"
+                              },
+                              "sealedEnvelope": {
+                                "type": "string"
+                              },
+                              "wrap": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "id",
+                                  "wrapped"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "wrapped": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -11118,6 +12846,27 @@
             "$ref": "#/components/parameters/OrgHeader"
           },
           {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "features",
+                  "startsByHour",
+                  "pastDue",
+                  "nextSeat",
+                  "trialBlocked"
+                ]
+              }
+            },
+            "description": "Optional fields of the answer. `features`: the answer holds `features`, each plan feature and whether this wallet has it. `startsByHour`: the answer holds the starts of each of the last 24 hours. `pastDue`: the answer holds `pastDue`, whether the plan's last payment failed. `nextSeat`: the answer holds `nextSeat`, the limits that one more seat on an organization's current plan grants, or null, `linearSeats`, the seats that stack in full, and `startRateMultiplier`, the raise on every start limit. `trialBlocked`: the answer holds `trialBlocked`, whether boat refused a free trial on this account and no plan or payment is in force yet. Without it, the answer has the fields that it had before."
+          },
+          {
             "name": "teamId",
             "in": "query",
             "required": false,
@@ -11125,9 +12874,6 @@
               "type": "string"
             },
             "description": "Legacy alias for `org`. Takes precedence over `org` / `X-Boat-Org` when set."
-          },
-          {
-            "$ref": "#/components/parameters/IncludeFeatures"
           }
         ],
         "responses": {
@@ -11532,6 +13278,64 @@
         }
       }
     },
+    "/repos/{repositoryId}/branches": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "List a repository's branches",
+        "description": "Reads the branches of one repository from GitHub, to pick the `baseBranch` an environment clones.",
+        "operationId": "repoBranches",
+        "parameters": [
+          {
+            "name": "repositoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The repository `databaseId` from `GET /repos`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repository's branches.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoBranchesResponse"
+                },
+                "examples": {
+                  "branches": {
+                    "value": {
+                      "ok": true,
+                      "type": "repo.branches",
+                      "success": true,
+                      "branches": [
+                        {
+                          "name": "main",
+                          "sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+                          "protected": true
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/api-keys": {
       "get": {
         "tags": [
@@ -11540,6 +13344,19 @@
         "summary": "List API keys",
         "description": "Lists API key metadata only. Raw key secrets are not returned after creation/rotation. Results include expiry and scope. A restricted API-key caller receives `apiKeys: []`; only an unrestricted account key or browser/CLI session receives the account inventory. Bearer header is unchanged; scope lives on the key.",
         "operationId": "apiKeys",
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "running,cost"
+              ]
+            },
+            "description": "Comma-separated. `running` adds each key's sandboxes up now. `cost` adds what its sandboxes cost this calendar month (UTC), at list price."
+          }
+        ],
         "responses": {
           "200": {
             "description": "API key metadata.",
@@ -11879,6 +13696,19 @@
         "summary": "Get API key usage",
         "description": "Returns the key's request total for the 30-day UTC window and the sandboxes and Agents it created that still exist, including sandboxes that never got a sandbox row. Works for revoked keys owned by the authenticated account.",
         "operationId": "apiKeyUsage",
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "running,cost"
+              ]
+            },
+            "description": "Comma-separated. `running` adds each key's sandboxes up now. `cost` adds what its sandboxes cost this calendar month (UTC), at list price."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Usage and created resources for the key.",
@@ -12323,7 +14153,7 @@
           "Boat"
         ],
         "summary": "Get CI overview",
-        "description": "GitHub Actions on boat (`runs-on: boat`): the setup steps and the next one, jobs boat did not run and why, the linked GitHub accounts with every repository they can see, 7-day stats, and the jobs. The same data as the dashboard's CI tab and `boat ci`.\n\n`account` and `repo` narrow everything (problems, counts, stats, jobs); `state` narrows only the job list. Covers what you linked and what is linked to the organization in scope. Needs an API key with `account.read`.\n",
+        "description": "GitHub Actions on boat (`runs-on: boat`): the setup steps and the next one, jobs boat did not run and why, the linked GitHub accounts with every repository they can see, 7-day stats, and the jobs. The same data as the dashboard's CI tab and `boat ci`.\n\n`account`, `repo`, `sandbox` and `from` narrow everything (problems, counts, stats, jobs); `state` narrows only the job list. Covers what you linked and what is linked to the organization in scope. Needs an API key with `account.read`.\n",
         "operationId": "getCiOverview",
         "parameters": [
           {
@@ -12343,6 +14173,22 @@
             "description": "Only this repository, as owner/name."
           },
           {
+            "name": "sandbox",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the jobs that ran on this sandbox."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only the jobs whose label starts their sandbox from this saved snapshot (`runs-on: boat/from=<name>`)."
+          },
+          {
             "name": "state",
             "in": "query",
             "schema": {
@@ -12350,11 +14196,12 @@
               "enum": [
                 "all",
                 "active",
-                "failed"
+                "failed",
+                "paused"
               ],
               "default": "all"
             },
-            "description": "active = queued or running. failed = failed, never started, or refused."
+            "description": "active = queued or running. failed = failed, never started, or refused. paused = a start limit stopped it."
           },
           {
             "name": "limit",
@@ -12365,6 +14212,17 @@
               "maximum": 500,
               "default": 200
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "pausedRuns,rerun"
+              ]
+            },
+            "description": "Comma-separated. `pausedRuns` adds the runs to re-run for paused jobs. `rerun` adds the re-run of each refused or paused job. `orgApp` says whether Boat CI for orgs can be installed. `repos` and `jobStats` add the 7-day totals per repository and per job. `snapshotJobs` adds weekly run counts per saved snapshot and job. `cachedRepositories` uses only cached repository lists and returns an empty list on a cache miss."
           }
         ],
         "responses": {
@@ -12482,6 +14340,17 @@
               "type": "string"
             },
             "description": "GitHub workflow job id."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "rerun,runner"
+              ]
+            },
+            "description": "Comma-separated. `rerun` adds the re-run of a refused or paused job. `runner` adds the CPU and memory of its sandbox while it ran."
           }
         ],
         "responses": {
@@ -13266,7 +15135,7 @@
           "Boat"
         ],
         "summary": "Get AI usage",
-        "description": "Proxied AI usage, per sandbox and in total, per UTC day, credential and model. Without `profile`, the usage charged to the wallet in scope. With `profile`, the requests made with that profile's credentials, whoever pays; only its managers can read it. Needs an API key with `account.read`.",
+        "description": "Proxied AI usage per sandbox and in total, grouped by UTC day, credential and model. Organization members can read daily usage for the organization. Only owners and admins can request its billing period or charges. With `profile`, profile managers can read the requests made with that profile's credentials, whoever pays. Needs an API key with `account.read`.",
         "operationId": "getAiUsage",
         "parameters": [
           {
@@ -13289,6 +15158,28 @@
             "description": "A credential profile id. Counts that profile's requests instead of a wallet's."
           },
           {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "period"
+              ]
+            },
+            "description": "`period`: from the UTC day the wallet's current billing period started (its renewal), at most 31 days back, instead of `days`. Not with `profile`."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "charged"
+              ]
+            },
+            "description": "`charged`: add `charged`, what the proxy cost the wallet in that time. Not with `profile`."
+          },
+          {
             "$ref": "#/components/parameters/OrgId"
           },
           {
@@ -13306,8 +15197,14 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -13705,6 +15602,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       },
@@ -14146,12 +16046,114 @@
             "$ref": "#/components/parameters/Sort"
           },
           {
+            "name": "orderBy",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "name",
+                "state",
+                "type",
+                "awakeSince",
+                "archiveAfter"
+              ],
+              "default": "createdAt"
+            },
+            "description": "What `sort` orders by; ties go by sandbox id. `state` ascending: `error` first, then up, starting, stopping, and `archived` last. `type` ascending: smallest first. `awakeSince` ascending: the sandbox up longest first; sandboxes that are not up come last in both directions. `archiveAfter` ascending: the sandbox that stops soonest first; sandboxes that are not up, or have no stop time, come last in both directions. Send the same `orderBy` with each `cursor`."
+          },
+          {
             "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "ready,idle,running",
+                "!archived"
+              ]
+            },
+            "description": "Comma-separated sandbox state filter, for example `ready,idle,running`. A state with `!` leaves it out instead: `!archived` keeps every sandbox that is not stopped."
+          },
+          {
+            "name": "createdById",
             "in": "query",
             "schema": {
               "type": "string"
             },
-            "description": "Comma-separated sandbox state filter, for example `ready,idle,running`."
+            "description": "Comma-separated account ids. Keep the sandboxes one of them created (`createdById`)."
+          },
+          {
+            "name": "createdByApiKeyId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated API key ids. Keep the sandboxes created with one of them. `none` keeps the ones created without a key."
+          },
+          {
+            "name": "ci",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "`true` keeps Boat CI runners (label `ci=github`). `false` keeps the others."
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "small,large"
+              ]
+            },
+            "description": "Comma-separated sizes (`small`, `default`, `large`, `xlarge`). Keep the sandboxes of one of them."
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated environment names. Keep the sandboxes on one of them."
+          },
+          {
+            "name": "environmentId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated environment ids. Keep the sandboxes on one of them."
+          },
+          {
+            "name": "network",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "deny,allow"
+              ]
+            },
+            "description": "Comma-separated outbound modes (`open`, `deny`, `allow`). Keep the sandboxes with one of them."
+          },
+          {
+            "name": "snapshots",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "stale,failing"
+              ]
+            },
+            "description": "Comma-separated snapshot states. Keep the sandboxes in one of them. `off`: created with snapshots off. `failing`: the newest automatic snapshot is 30 minutes or more behind, or a stopped sandbox has none. `stale`: 20 to 30 minutes behind. `ok`: every other sandbox, starting and stopping ones too, and a sandbox whose disk was deleted. A running sandbox is measured from now, never from before its start; a stopped one from its stop. `counts` counts within the kept sandboxes too."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Keep the sandboxes with this text, in any case, in their name, id, subdomain, creator's name or email, or the name of the API key that created them. The match is literal."
           },
           {
             "name": "name",
@@ -14187,6 +16189,38 @@
             "description": "`true` keeps sandboxes whose data retention deleted (`dataExpiredAt` is set). `false` keeps the others."
           },
           {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "base-node22-pnpm"
+              ]
+            },
+            "description": "A saved snapshot name. Keep the sandboxes created from it. The name resolves as `GET /saved-snapshots/{name}` resolves it. A name you cannot use gives an empty list. `counts` counts within the kept sandboxes too."
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "examples": [
+                "2026-12-01"
+              ]
+            },
+            "description": "One of the last 14 days, as `YYYY-MM-DD` in `tz`. Keep the sandboxes that ran at some moment of that day, as `GET /sandboxes/activity` counts them. `counts` counts within that day too. Any other day is `400 invalid_day`."
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "default": "UTC"
+            },
+            "description": "IANA time zone `day` starts and ends in, for example `Europe/Berlin`. An unknown zone is `400 invalid_tz`."
+          },
+          {
             "name": "label",
             "in": "query",
             "style": "form",
@@ -14210,7 +16244,7 @@
                 "keyLocked"
               ]
             },
-            "description": "Comma-separated. `cost` adds each sandbox's `cost` this calendar month (UTC), at list price. `deletedCost` adds wallet-wide machine time of deleted sandboxes this list would show (not for API keys limited to some sandboxes). `keyLocked` adds each sandbox's `keyLocked`."
+            "description": "Comma-separated. `cost` adds each sandbox's `cost` this calendar month (UTC), at list price. `deletedCost` adds wallet-wide machine time of deleted sandboxes this list would show (not for API keys limited to some sandboxes). `counts` adds the sandboxes per state. `createdByApiKey`, `awakeSince`, `dataExpiresAt`, `variables`, `ipv6`, `madePrivate`, `keyLocked` and `environmentId` add those fields to each sandbox."
           }
         ],
         "responses": {
@@ -14348,6 +16382,250 @@
         }
       }
     },
+    "/sandboxes/activity": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get sandbox activity",
+        "description": "How many sandboxes ran over the last 14 days, hour by hour and day by day. It counts the sandboxes `GET /sandboxes` lists in the same scope, and the deleted ones among them. A sandbox counts in an hour or a day when it ran at any moment of it. `runSeconds` adds up how long they ran. Time while stopped never counts.",
+        "operationId": "sandboxActivity",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "$ref": "#/components/parameters/OrgHeader"
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "UTC"
+            },
+            "description": "IANA time zone the days start and end in, for example `Europe/Berlin`. An unknown zone is `400 invalid_tz`."
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "examples": [
+                "2026-12-01"
+              ]
+            },
+            "description": "One of the 14 days, as `YYYY-MM-DD` in `tz`. Adds `day`: the ids of the sandboxes that ran on it. Any other day is `400 invalid_day`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sandboxes that ran, per hour and per day.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxActivityResponse"
+                },
+                "examples": {
+                  "activity": {
+                    "value": {
+                      "ok": true,
+                      "type": "sandbox.activity",
+                      "timeZone": "Europe/Berlin",
+                      "since": "2026-11-21T23:00:00.000Z",
+                      "until": "2026-12-05T09:30:00.000Z",
+                      "ran": 31,
+                      "runSeconds": 1162800,
+                      "hours": [
+                        {
+                          "at": "2026-11-21T23:00:00.000Z",
+                          "running": 2
+                        },
+                        {
+                          "at": "2026-11-22T00:00:00.000Z",
+                          "running": 3
+                        }
+                      ],
+                      "days": [
+                        {
+                          "date": "2026-11-22",
+                          "at": "2026-11-21T23:00:00.000Z",
+                          "ran": 14,
+                          "running": 1
+                        },
+                        {
+                          "date": "2026-11-23",
+                          "at": "2026-11-22T23:00:00.000Z",
+                          "ran": 9,
+                          "running": 0
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/agents/activity": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get agent activity",
+        "description": "For each coding agent: its prompts in the last 30 days, the sandboxes it ran in, when it was last used, and the prompts it runs now. It counts the sandboxes `GET /sandboxes` lists in the same scope. Steers and internal continuations do not count. Needs an API key with `sandbox.read`.",
+        "operationId": "agentActivity",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "$ref": "#/components/parameters/OrgHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agent activity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentActivityResponse"
+                },
+                "examples": {
+                  "activity": {
+                    "value": {
+                      "ok": true,
+                      "type": "agent.activity",
+                      "since": "2026-11-05T09:30:00.000Z",
+                      "harnesses": [
+                        {
+                          "harness": "claude-code",
+                          "working": 1,
+                          "sandboxes": 6,
+                          "prompts": 112,
+                          "lastUsedAt": "2026-12-05T09:28:10.000Z"
+                        },
+                        {
+                          "harness": "codex",
+                          "working": 0,
+                          "sandboxes": 2,
+                          "prompts": 9,
+                          "lastUsedAt": "2026-12-01T16:02:44.000Z"
+                        }
+                      ],
+                      "working": [
+                        {
+                          "sandboxId": "bx_k3m9q2wz",
+                          "sandboxName": "checkout-fix",
+                          "harness": "claude-code",
+                          "promptId": "7b1e9c2a-4f0d-4c55-9a8e-2f6b1d3c4e5f",
+                          "prompt": "Fix the flaky coupon test in checkout",
+                          "startedAt": "2026-12-05T09:28:10.000Z"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/spend": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get spend by creator",
+        "description": "The machine time the wallet in scope paid for in its current billing period, at list price, by who started each sandbox: a member, an API key, or CI. Same meter as the balance. Snapshot, AI proxy and start charges are not in it. For an organization, only its owners and admins can read it (`403 owner_only`). Needs an API key with `account.read`.",
+        "operationId": "spend",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "$ref": "#/components/parameters/OrgHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spend by creator.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendResponse"
+                },
+                "examples": {
+                  "spend": {
+                    "value": {
+                      "ok": true,
+                      "type": "spend.info",
+                      "since": "2026-11-18T00:00:00.000Z",
+                      "until": "2026-12-05T09:30:00.000Z",
+                      "seconds": 9360000,
+                      "dollars": 93.6,
+                      "creators": [
+                        {
+                          "kind": "ci",
+                          "id": "acme/api",
+                          "name": "acme/api",
+                          "sandboxes": 412,
+                          "seconds": 5400000,
+                          "dollars": 54
+                        },
+                        {
+                          "kind": "api_key",
+                          "id": "sak_123",
+                          "name": "Production worker",
+                          "sandboxes": 37,
+                          "seconds": 2520000,
+                          "dollars": 25.2
+                        },
+                        {
+                          "kind": "member",
+                          "id": "usr_9",
+                          "name": "Ana",
+                          "sandboxes": 4,
+                          "seconds": 1440000,
+                          "dollars": 14.4
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/sandboxes/{sandboxId}": {
       "parameters": [
         {
@@ -14369,10 +16647,10 @@
             "schema": {
               "type": "string",
               "examples": [
-                "keyLocked"
+                "variables,ipv6"
               ]
             },
-            "description": "Comma-separated. `keyLocked` adds the sandbox's `keyLocked`."
+            "description": "Comma-separated. `createdByApiKey`, `awakeSince`, `dataExpiresAt`, `variables`, `ipv6`, `madePrivate`, `keyLocked` and `environmentId` add those fields to the sandbox."
           }
         ],
         "responses": {
@@ -14844,6 +17122,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "requireDiskRetention": {
+                    "type": "boolean",
+                    "description": "Reject the fork with HTTP 409 if snapshots are off for the new sandbox or zero data retention is on. The creator can change the policy later."
+                  },
                   "labels": {
                     "type": "object",
                     "additionalProperties": {
@@ -15962,6 +18244,81 @@
         }
       }
     },
+    "/sandboxes/{sandboxId}/files/changes": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "List uncommitted changes in a sandbox's git checkouts",
+        "description": "Every git checkout in /home/user or in a folder at most 5 levels below it (outside node_modules and .git) with its branch and each path that differs from its last commit, untracked files included. Read only: it takes no git lock, so it never blocks the sandbox's own git commands, and it is not kept in the command history. Needs `exec`.",
+        "operationId": "listFileChanges",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The checkouts and their changes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileChangesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxId}/files/base": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Read a file as of its checkout's last commit",
+        "description": "The file's contents at `HEAD` of the git checkout that holds it: what a diff of its uncommitted change starts from. Files up to 5 MiB. Read only: it takes no git lock and is not kept in the command history. Needs `exec`.",
+        "operationId": "readFileBase",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Absolute path on the sandbox."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file at its last commit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileReadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/FileTooLarge"
+          }
+        }
+      }
+    },
     "/sandboxes/{sandboxId}/files/folder": {
       "post": {
         "tags": [
@@ -16655,6 +19012,18 @@
               "default": "utf8"
             },
             "description": "base64 returns the exact bytes. utf8 can split a character at the edge of a read."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chunks"
+              ]
+            },
+            "description": "Optional fields of the answer. `chunks`: on a sandbox owned by your customer key, the answer holds the sealed output in `chunks`, and `data` is empty. Without it, such a read answers 409 `sealed_output`. The SDKs and the boat CLI send it and open the chunks for you."
           }
         ],
         "responses": {
@@ -16676,6 +19045,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       }
@@ -16686,11 +19058,22 @@
           "Boat"
         ],
         "summary": "List the processes in a sandbox",
-        "description": "A running sandbox: every user-space process, read now, busiest first. A stopped sandbox: the last sample kept (`live: false`).",
+        "description": "A running sandbox: every user-space process, read now, busiest first. A stopped sandbox: the last sample kept (`live: false`). With `at`: the sample kept at that minute (`live: false`). Boat samples every 30 seconds and keeps samples 7 days.",
         "operationId": "processes",
         "parameters": [
           {
             "$ref": "#/components/parameters/SandboxId"
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "2026-12-05T09:30:00Z"
+              ]
+            },
+            "description": "ISO 8601 time or Unix epoch seconds. Returns the newest sample at or before it, up to 2 minutes earlier. No sample then: `processes` is empty and `sampledAt` is null. A teammate on a shared sandbox gets no sample from before the share."
           }
         ],
         "responses": {
@@ -16703,6 +19086,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -16979,8 +19365,109 @@
           "402": {
             "$ref": "#/components/responses/PaymentRequired"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxId}/browser": {
+      "post": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get browser streaming URL",
+        "description": "Starts Chrome on the sandbox when it is not running, and returns a secret-bearing URL that streams only the Chrome window. Needs a running sandbox and an API key with `desktop`. `503 browser_not_ready` has `retryable: true`: retry after a few seconds.",
+        "operationId": "browser",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          },
+          {
+            "name": "theme",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "light",
+                "dark"
+              ],
+              "default": "light"
+            },
+            "description": "Theme of the streaming page."
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The browser streaming URL.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserResponse"
+                },
+                "examples": {
+                  "ready": {
+                    "value": {
+                      "ok": true,
+                      "type": "browser.url",
+                      "success": true,
+                      "browserUrl": "https://sandbox-preview.example/stream?_token=redacted"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "`box_securing`: the sandbox still removes withheld secrets, retry in a few seconds. `browser_view_unsupported` or `chrome_profile_unsupported`: the sandbox image is too old. Recreate the sandbox.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`browser_not_ready`: Chrome or its stream is not up yet. Retry after a few seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -17046,6 +19533,123 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxId}/ports": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "List a sandbox's hosted ports",
+        "description": "The ports the sandbox hosts, oldest first. Each entry is what `POST /sandboxes/{id}/host` answers for that port, plus its title and when it was hosted the first time. A stopped sandbox keeps its ports: their URLs answer again after a resume. A port that is no longer hosted is not in the list. Ports 6080 and 8190 are never in the list: the VNC desktop and the browser stream use them, also when your own app does. Needs `host`, because the URLs carry their tokens. On a sandbox with `network.inbound` `boat-only`, only a caller outside the sandbox can list them; the key that lives in the sandbox gets 403 `inbound_closed`.",
+        "operationId": "listHostedPorts",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The hosted ports.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostedPortListResponse"
+                },
+                "examples": {
+                  "hosted": {
+                    "value": {
+                      "ok": true,
+                      "type": "port.list",
+                      "ports": [
+                        {
+                          "port": 3000,
+                          "url": "https://swift-otter-9021-3000.on.boat.dev?_token=redacted",
+                          "isProtected": true,
+                          "access": "private",
+                          "localhost": false,
+                          "title": "App preview",
+                          "createdAt": "2026-12-01T10:00:00.000Z"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxId}/ports/{port}": {
+      "delete": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Stop hosting a sandbox port",
+        "description": "Takes down the URL of a hosted port, as `host hide` does inside the sandbox. The URL stops answering, its token stops working, and the sandbox firewall closes the port again. To host the port again, call `POST /sandboxes/{id}/host`: the URL is the same and a private port gets a new token. Works on a stopped sandbox too. Needs `host`. The same callers as `POST /sandboxes/{id}/host` can do it. A port that is not hosted answers 404 `port_not_hosted`. On a sandbox owned by your key, only your own client changes its firewall: the call answers 409 `owned_by_your_key`, and `host hide` inside the sandbox takes the port down.",
+        "operationId": "unhostPort",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          },
+          {
+            "name": "port",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The port is no longer hosted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnhostPortResponse"
+                },
+                "examples": {
+                  "unhosted": {
+                    "value": {
+                      "ok": true,
+                      "type": "port.unhosted",
+                      "success": true,
+                      "port": 3000
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       }
@@ -17263,6 +19867,71 @@
         }
       }
     },
+    "/sandboxes/{sandboxId}/terminal": {
+      "post": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Open a shell in the browser",
+        "description": "Starts a login shell as user `user` on a PTY in the running sandbox, or reuses one, and answers a WebSocket URL and a ticket for it. The shell goes through boat: no port opens, and a sandbox with `network.inbound` `boat-only` takes it. The rules are the ones of SSH: use access to the sandbox (view-only gets 403 `box_private`), and an API key needs the `ssh` action.\n\nSend `sessionId` from an earlier answer to reconnect to that shell. Without it a new shell starts. A sandbox holds at most 8 shells (409 `terminal_limit`). A shell that no socket holds for 10 minutes ends. A stop ends every shell.\n\nOpen `url` as a WebSocket, then send the ticket as the first message, within 10 seconds. The ticket works once and for 60 seconds. It is never part of the URL, so do not put it there.\n\n```\nclient -> {\"type\":\"auth\",\"ticket\":\"...\",\"since\":0}\nserver <- {\"type\":\"ready\",\"sessionId\":\"...\",\"offset\":0}\nserver <- binary frames: the shell's output bytes\nclient -> {\"type\":\"input\",\"data\":\"ls\\r\"}\nclient -> {\"type\":\"resize\",\"cols\":120,\"rows\":40}\nclient -> {\"type\":\"close\"}                         ends the shell\nserver <- {\"type\":\"exit\",\"exitCode\":0}             the shell ended\nserver <- {\"type\":\"error\",\"error\":\"...\",\"message\":\"...\"}   before a close with a code of 4000 or more\nserver <- {\"type\":\"keepalive\"}                     every 30 seconds\n```\n\n`since` is the count of output bytes the client already has. The answer replays only what the client lacks. `ready.offset` is the byte count where the replay starts: it is larger than `since` when the sandbox no longer keeps the oldest bytes (it keeps the last 256 KiB).\n\n| Close code | Meaning | Client action |\n| --- | --- | --- |\n| 1000 | The shell ended. | Offer a new shell. |\n| 1011, 1012, other 1xxx | The stream broke, or the server restarts. | Ask for a new ticket with `sessionId`, connect with `since`. |\n| 4401 | The ticket is bad, or the login, the key or the access ended. | Sign in again. |\n| 4404 | The shell is gone on the sandbox. | Offer a new shell. |\n| 4408 | No ticket within 10 seconds. | Connect again. |\n| 4409 | The sandbox stopped or moved. | Show that it is not running. |\n",
+        "operationId": "openTerminal",
+        "x-hidden": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The shell's id, its WebSocket URL and a ticket for it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalResponse"
+                },
+                "examples": {
+                  "opened": {
+                    "value": {
+                      "ok": true,
+                      "type": "terminal.ticket",
+                      "sessionId": "0f5e1b7a-3c2d-4e8f-9a10-b2c3d4e5f607",
+                      "url": "wss://boat.dev/api/v1/sandboxes/bx_1a2b3c4d/terminal/socket",
+                      "ticket": "redacted",
+                      "expiresAt": "2026-12-05T10:01:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
     "/named-snapshots": {
       "get": {
         "tags": [
@@ -17468,6 +20137,18 @@
               "type": "string"
             },
             "description": "Keep saved snapshots whose name starts with this text, for example `ci-`. The match is literal."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "starts",
+                "starts,origin"
+              ]
+            },
+            "description": "Comma-separated. `starts` adds `starts`, the sandboxes created from each saved snapshot. `origin` adds `savedAt`, `savedBy`, `savedById`, `environmentId`, `environment`, `environmentVersion`, `noEnv` and `network`."
           }
         ],
         "responses": {
@@ -17564,6 +20245,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "starts",
+                "starts,origin"
+              ]
+            },
+            "description": "Comma-separated. `starts` adds `starts`, the sandboxes created from each saved snapshot. `origin` adds `savedAt`, `savedBy`, `savedById`, `environmentId`, `environment`, `environmentVersion`, `noEnv` and `network`."
           }
         ],
         "responses": {
@@ -18059,6 +20752,101 @@
         }
       }
     },
+    "/sandboxes/{sandboxId}/periods": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "List sandbox wake periods",
+        "description": "When the sandbox was awake, newest first: each stretch from a start (create, fork, resume) to a stop or a failure. Read from the same meter as `GET /sandboxes/{sandboxId}/usage`. Boat does not record who started a wake, nor why one ended unless a stop request ended it (`stop`). An unknown query parameter is refused with `400 invalid_query`.",
+        "operationId": "sandboxPeriods",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Keep the wakes that end after this time, ISO 8601 or Unix epoch seconds. Default is the sandbox's creation."
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Keep the wakes that start before this time, ISO 8601 or Unix epoch seconds. Default is now."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            },
+            "description": "The most wakes to return."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The wakes in the window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxPeriodsResponse"
+                },
+                "examples": {
+                  "periods": {
+                    "value": {
+                      "ok": true,
+                      "type": "sandbox.periods",
+                      "sandboxId": "bx_23456789",
+                      "since": "2026-11-21T00:00:00.000Z",
+                      "until": "2026-12-05T09:30:00.000Z",
+                      "periods": [
+                        {
+                          "start": "2026-12-05T08:02:11.000Z",
+                          "end": null,
+                          "first": false,
+                          "stop": null
+                        },
+                        {
+                          "start": "2026-12-04T13:40:00.000Z",
+                          "end": "2026-12-04T17:12:09.000Z",
+                          "first": false,
+                          "stop": {
+                            "id": "stop_3f9a1c2e7b4d5a60",
+                            "requestedAt": "2026-12-04T17:11:58.000Z"
+                          }
+                        }
+                      ],
+                      "hasMore": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/sandboxes/{sandboxId}/metrics": {
       "get": {
         "tags": [
@@ -18270,6 +21058,98 @@
         }
       }
     },
+    "/snapshots/{snapshotId}/compare": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Compare two snapshots",
+        "description": "List the files and symlinks that changed between two snapshots. Folders are not listed. The two snapshots are put in order by capture time, and each status says what happened from the older to the newer one. Without `with`, the other snapshot is the newest snapshot of the sandbox. When this snapshot is the newest one, the other snapshot is the one before it. File contents are not returned: read a file with `GET /snapshots/{snapshotId}/files?path=`.",
+        "operationId": "compareSnapshots",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SnapshotId"
+          },
+          {
+            "name": "with",
+            "in": "query",
+            "required": false,
+            "description": "The other snapshot. It can be older or newer than this one.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The paths that changed, sorted by path.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotCompareResponse"
+                },
+                "examples": {
+                  "compare": {
+                    "value": {
+                      "ok": true,
+                      "type": "snapshot.compare",
+                      "snapshotId": "7417be09-d419-4ae0-b3fc-7f04a5a71ef1",
+                      "sandboxId": "bx_23456789",
+                      "older": {
+                        "snapshotId": "2db50582-716c-424c-817e-9495484f88dd",
+                        "takenAt": "2026-12-01T10:00:00.000Z"
+                      },
+                      "newer": {
+                        "snapshotId": "7417be09-d419-4ae0-b3fc-7f04a5a71ef1",
+                        "takenAt": "2026-12-01T11:00:00.000Z"
+                      },
+                      "available": true,
+                      "truncated": false,
+                      "counts": {
+                        "added": 1,
+                        "removed": 1,
+                        "modified": 1
+                      },
+                      "changes": [
+                        {
+                          "path": "src/main.ts",
+                          "kind": "file",
+                          "status": "modified",
+                          "size": 1100,
+                          "previousSize": 1024
+                        },
+                        {
+                          "path": "src/new.ts",
+                          "kind": "file",
+                          "status": "added",
+                          "size": 312
+                        },
+                        {
+                          "path": "tmp/old.log",
+                          "kind": "file",
+                          "status": "removed",
+                          "previousSize": 4096
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/snapshots/{snapshotId}/files": {
       "get": {
         "tags": [
@@ -18318,6 +21198,119 @@
           },
           "409": {
             "description": "Path has no downloadable bytes, one of `legacy_snapshot` (pre-inventory snapshot), `snapshot_not_indexed` (content captured before the indexed snapshot format; take a new snapshot or use the download bundle), `base_image_file` (stock image file, not stored in snapshots), `inventory_too_large` (the snapshot holds too many files for per-file downloads; use the download bundle), or `is_symlink` (request the symlink's target instead).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/snapshots/{snapshotId}/files/download-url": {
+      "post": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get a download URL for a snapshot file or folder",
+        "description": "Returns a short-lived URL for the same bytes as `GET /snapshots/{snapshotId}/files`: a file, or a folder as `<name>.tar`. GET it with no Authorization header, for example from a browser link, so the bytes go straight to disk. The URL is bound to this snapshot and this path, and starts no download after 5 minutes. It does not hold your token. Needs `snapshot.read`. Treat the URL as a secret until it expires.",
+        "operationId": "createSnapshotDownloadUrl",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SnapshotId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotFileUrlRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed download URL.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotFileUrlResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/snapshots/{snapshotId}/files/download": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Download a snapshot file or folder with a signed URL",
+        "description": "The `url` that `POST /snapshots/{snapshotId}/files/download-url` returns. The `ticket` is the credential: send no Authorization header. Answers like `GET /snapshots/{snapshotId}/files`, with `Content-Disposition: attachment`. A file accepts `Range`, so a download can resume until the URL expires.",
+        "operationId": "downloadSnapshotFileWithTicket",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SnapshotId"
+          },
+          {
+            "name": "ticket",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The signed ticket from the download URL."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File bytes (`application/octet-stream`) or folder tar (`application/x-tar`).",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/x-tar": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The ticket is invalid, for another snapshot, or expired (`invalid_ticket`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Path has no downloadable bytes. Same codes as `GET /snapshots/{snapshotId}/files`.",
             "content": {
               "application/json": {
                 "schema": {
