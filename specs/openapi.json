@@ -718,7 +718,7 @@
           },
           "cost": {
             "type": "object",
-            "description": "Only with `include=cost` on `GET /sandboxes`. Machine time this sandbox used this calendar month (UTC), at list price. Same meter as `GET /sandboxes/{sandboxId}/usage`.",
+            "description": "Machine time this sandbox used this calendar month (UTC), at list price. Only with `include=cost` on `GET /sandboxes` (same meter as `GET /sandboxes/{sandboxId}/usage`), and always on `GET /sandboxes/costs`, where it counts only the time the wallet in scope paid.",
             "required": [
               "since",
               "seconds",
@@ -4335,6 +4335,84 @@
           }
         ]
       },
+      "SandboxCostsResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "since",
+              "until",
+              "seconds",
+              "dollars",
+              "sandboxes",
+              "others",
+              "deleted"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "sandbox.costs"
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "description": "The 1st of this month, 00:00 UTC."
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Now."
+              },
+              "seconds": {
+                "type": "integer",
+                "description": "All the billable machine-seconds the wallet in scope paid for since `since`, size multiplier applied. An API key held to some sandboxes counts only theirs. `sandboxes`, `others` and `deleted` add up to it."
+              },
+              "dollars": {
+                "type": "number",
+                "description": "seconds / secondsPerDollar, at list price."
+              },
+              "sandboxes": {
+                "type": "array",
+                "description": "The 100 sandboxes you can see that cost the most since `since`, costliest first, as `GET /sandboxes` lists them, each with `cost`. Deleted sandboxes are not in it.",
+                "items": {
+                  "$ref": "#/components/schemas/Sandbox"
+                }
+              },
+              "others": {
+                "$ref": "#/components/schemas/SandboxCostPart"
+              },
+              "deleted": {
+                "$ref": "#/components/schemas/SandboxCostPart"
+              }
+            }
+          }
+        ]
+      },
+      "SandboxCostPart": {
+        "type": "object",
+        "description": "In `others`: the kept sandboxes with a cost that are not in `sandboxes`. In `deleted`: the deleted sandboxes with a cost.",
+        "required": [
+          "count",
+          "seconds",
+          "dollars"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Sandboxes."
+          },
+          "seconds": {
+            "type": "integer",
+            "description": "Their billable machine-seconds since `since`."
+          },
+          "dollars": {
+            "type": "number"
+          }
+        }
+      },
       "AgentActivityResponse": {
         "allOf": [
           {
@@ -7752,7 +7830,7 @@
               },
               "running": {
                 "type": "boolean",
-                "description": "The meter is still moving: the sandbox is up and no refused stop is holding it paused. Read again after it stops for the final figure. `false` on a sandbox that is up but paused past a refused stop, whose figure will not change until it is used again."
+                "description": "The meter is still moving: the sandbox is up, and neither a refused stop nor a full server disk holds it paused. Read again after it stops for the final figure. `false` on a sandbox that is up but paused past a refused stop or by a full server disk. Its figure does not change while it is paused."
               },
               "labels": {
                 "type": "object",
@@ -16463,6 +16541,76 @@
                           "running": 0
                         }
                       ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/sandboxes/costs": {
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get sandbox costs this month",
+        "description": "What each sandbox cost this calendar month (UTC), at list price, the costliest first. The total is all the machine time the wallet in scope paid. It answers in one read: the 100 costliest sandboxes you can see as list rows, the rest as one total, the deleted ones as another. Only the time the wallet paid counts, so a sandbox moved between wallets this month counts only its time here. An API key held to some sandboxes sees only theirs. Snapshot, AI proxy and start charges are not in it.",
+        "operationId": "sandboxCosts",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgId"
+          },
+          {
+            "$ref": "#/components/parameters/OrgHeader"
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "awakeSince,dataExpiresAt"
+              ]
+            },
+            "description": "Comma-separated. `createdByApiKey`, `awakeSince`, `dataExpiresAt`, `variables`, `ipv6`, `madePrivate`, `keyLocked` and `environmentId` add those fields to each sandbox, as in `GET /sandboxes`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sandbox costs this month.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxCostsResponse"
+                },
+                "examples": {
+                  "costs": {
+                    "value": {
+                      "ok": true,
+                      "type": "sandbox.costs",
+                      "since": "2026-12-01T00:00:00.000Z",
+                      "until": "2026-12-05T09:30:00.000Z",
+                      "seconds": 2520000,
+                      "dollars": 25.2,
+                      "sandboxes": [],
+                      "others": {
+                        "count": 0,
+                        "seconds": 0,
+                        "dollars": 0
+                      },
+                      "deleted": {
+                        "count": 37,
+                        "seconds": 2520000,
+                        "dollars": 25.2
+                      }
                     }
                   }
                 }
