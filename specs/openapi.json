@@ -452,6 +452,20 @@
             ],
             "description": "Why the sandbox is degraded, or null."
           },
+          "healthCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "host_disk_full",
+              "tunnel_blocked",
+              "agent_silent",
+              "restoring",
+              null
+            ],
+            "description": "Only when the request has `include=healthCode`. Structured code for why the sandbox is degraded (`host_disk_full`, `tunnel_blocked`, `agent_silent`, `restoring`), or null when `health` is `ok`."
+          },
           "degradedSince": {
             "type": [
               "string",
@@ -1505,6 +1519,20 @@
                   "null"
                 ],
                 "description": "On sandbox.degraded and sandbox.recovered. Why the sandbox is degraded (null on recovered)."
+              },
+              "healthCode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "host_disk_full",
+                  "tunnel_blocked",
+                  "agent_silent",
+                  "restoring",
+                  null
+                ],
+                "description": "On sandbox.degraded and sandbox.recovered. Structured degraded code (null on recovered)."
               }
             }
           }
