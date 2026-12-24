@@ -579,7 +579,7 @@
               "string",
               "null"
             ],
-            "description": "Machine IPv6 or IPv4 address when assigned."
+            "description": "The sandbox's IPv4 or IPv6 address when assigned. An address starting with `fdb0:a7:` is private. In that case, the sandbox reaches the internet only over IPv4."
           },
           "sshEndpoint": {
             "type": [
@@ -911,7 +911,7 @@
               "string",
               "null"
             ],
-            "description": "Only when the request has `include=ipv6`. The IPv6 address of the sandbox's current machine, or null while it has none."
+            "description": "Only with `include=ipv6`. The current machine's IPv6 address, or null if none is recorded. Requesting this field does not give the sandbox a public IPv6 address."
           },
           "madePrivate": {
             "type": "boolean",
@@ -2554,6 +2554,11 @@
         "type": "object",
         "description": "Options for resuming a stopped sandbox.",
         "properties": {
+          "freshMachine": {
+            "type": "boolean",
+            "default": false,
+            "description": "Start a new machine from the latest save. Only the sandbox owner can request this. Complete the stop first. A fresh machine cannot resume processes from memory. If boat cannot verify the latest save, the previous machine stays in place. Retry after the save finishes."
+          },
           "failFast": {
             "type": "boolean",
             "default": false,
@@ -2567,7 +2572,7 @@
               "large",
               "xlarge"
             ],
-            "description": "Resume onto a different machine size. Omit to keep the sandbox's current type. `large` needs the $100/month plan or higher and `xlarge` the $250/month plan or higher, unless an administrator granted access (403 `machine_class_plan_required` otherwise). A resume already restores onto a fresh machine, so changing size costs nothing extra. Shrinking is rejected with `type_too_small` when the sandbox's data would not fit the smaller disk."
+            "description": "Resume onto a different machine size. Omit to keep the sandbox's current type. `large` needs the $100/month plan or higher and `xlarge` the $250/month plan or higher, unless an administrator granted access (403 `machine_class_plan_required` otherwise). A size change starts a new machine. Shrinking is rejected with `type_too_small` when the sandbox's data would not fit the smaller disk."
           },
           "env": {
             "type": "object",
@@ -4907,6 +4912,10 @@
                 "examples": [
                   "archiving"
                 ]
+              },
+              "freshMachine": {
+                "type": "boolean",
+                "description": "Only when the request has `include=freshMachine`. True when boat accepts the owner's request for a fresh machine."
               },
               "sandbox": {
                 "oneOf": [
@@ -9939,7 +9948,7 @@
                   "seconds",
                   "dollars"
                 ],
-                "description": "Only when the request has `include=charged`, without `profile`. What the AI proxy cost the wallet from `since`: the daily fee and the requests.",
+                "description": "Only with `include=charged` and no `profile`. The wallet's recorded proxy charges from `since`. This includes past daily fees even on days without requests.",
                 "properties": {
                   "seconds": {
                     "type": "integer",
@@ -16813,7 +16822,7 @@
           "Boat"
         ],
         "summary": "Get sandbox",
-        "description": "Poll this endpoint after create, stop, resume, or fork operations.",
+        "description": "Poll this endpoint after you create, stop, resume or fork a sandbox. Check `ip` again after a resume. If it starts with `fdb0:a7:`, the sandbox has no public IPv6 address. Use the host and port in `sshEndpoint` for SSH when set.",
         "operationId": "get",
         "parameters": [
           {
@@ -17203,6 +17212,17 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SandboxId"
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "examples": [
+                "freshMachine"
+              ]
+            },
+            "description": "Ask for confirmation with `include=freshMachine`."
           }
         ],
         "requestBody": {
@@ -19983,7 +20003,7 @@
           "Boat"
         ],
         "summary": "Configure sandbox SSH key",
-        "description": "Adds an OpenSSH public key to the running sandbox so the caller can SSH as user `user`. The response carries `machineIp`, which is the host to connect to on port 22.\n\nThis is also how you reach your own machine from inside a sandbox without the CLI: authorize the key, then open a reverse tunnel with stock OpenSSH, and a port on your machine answers at `127.0.0.1:<port>` inside the sandbox for as long as the ssh process runs.\n\n```bash\nssh -o ExitOnForwardFailure=yes -i ~/.ssh/id_ed25519 -N -R 7777:127.0.0.1:7777 user@<machineIp>\n```\n\n`boat forward <id> --reverse --local 7777` is the same tunnel with the key handling and redial done for you.\n\nOn a sandbox with `network.inbound` `boat-only`, the route answers 403 `inbound_closed` when the sandbox has no inbound list. A sandbox takes SSH over IPv4 and over IPv6, and boat sees only the address of this API request. When the list has entries, the route answers 403 `inbound_not_allowed`, with the address in `error.details.address`, only when the list does not cover the caller's address and holds no entry of the other IP version. In every other case the route answers normally, and the host accepts or drops the SSH connection by its real source address. With `?include=caller`, the answer then holds `caller.address` and `caller.listed`.\n",
+        "description": "Adds an OpenSSH public key to the running sandbox for `user`. Connect to the host and port in `sshEndpoint` when set. Otherwise, use `machineIp` on port 22.\n\nTo reach your computer from the sandbox, authorize the key and open a reverse SSH tunnel.\nSet `SSH_HOST` and `SSH_PORT` to the host and port above.\nWhile SSH runs, connections to `127.0.0.1:7777` inside the sandbox reach port 7777 on your computer.\n\n```bash\nssh -p \"$SSH_PORT\" -o ExitOnForwardFailure=yes -i ~/.ssh/id_ed25519 -N -R 7777:127.0.0.1:7777 \"user@$SSH_HOST\"\n```\n\n`boat forward <id> --reverse --local 7777` is the same tunnel with the key handling and redial done for you.\n\nWith `network.inbound` set to `boat-only`, an empty inbound list gives 403 `inbound_closed`.\nThe API sees only the source address of this request. SSH can use a different IP version.\nIf the list excludes this address, boat checks for an entry for the other IP version.\nWithout one, the API returns 403 `inbound_not_allowed` with the address in `error.details.address`.\nWhen the API allows the request, the host checks the actual SSH source address.\nWith `?include=caller`, the response includes `caller.address` and `caller.listed`.\n",
         "operationId": "sshKey",
         "parameters": [
           {
