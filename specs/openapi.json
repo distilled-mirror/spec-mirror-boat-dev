@@ -3837,6 +3837,10 @@
                       ]
                     }
                   },
+                  "githubAccess": {
+                    "type": "boolean",
+                    "description": "Only when the request has `include=githubAccess`. Whether boat has access to your GitHub, so it can clone the repositories of your environments."
+                  },
                   "accountPlan": {
                     "type": "string",
                     "examples": [
@@ -12072,7 +12076,7 @@
                 "createdAt"
               ]
             },
-            "description": "Comma-separated. `createdAt` adds when the account was created. `reopenable` adds whether a closed account can reopen."
+            "description": "Comma-separated. `createdAt` adds when the account was created. `reopenable` adds whether a closed account can reopen. `githubAccess` adds whether boat has access to your GitHub."
           }
         ],
         "responses": {
