@@ -4014,6 +4014,45 @@
           }
         }
       },
+      "OrgSeatsResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SuccessBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "seats",
+              "pendingSeats",
+              "paymentUrl"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "org.seats"
+              },
+              "seats": {
+                "type": "integer",
+                "description": "Seats that the organization pays for now."
+              },
+              "pendingSeats": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "A seat count that waits for a card confirmation, or null."
+              },
+              "paymentUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The page that confirms the pending payment, or null."
+              }
+            }
+          }
+        ]
+      },
       "ActiveOrgResponse": {
         "allOf": [
           {
@@ -12292,6 +12331,207 @@
           },
           "502": {
             "description": "Stripe did not update the billing name. The organization keeps its name. Try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org}/seats": {
+      "parameters": [
+        {
+          "name": "org",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Organization id or name."
+        }
+      ],
+      "get": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Get organization seats",
+        "description": "The seats that the organization pays for. Owner only. `pendingSeats` holds a seat count that waits for a card confirmation, with the page to confirm it in `paymentUrl`. Needs an API key with `billing.write` or `account.admin`.",
+        "operationId": "getOrganizationSeats",
+        "responses": {
+          "200": {
+            "description": "The seats.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSeatsResponse"
+                },
+                "examples": {
+                  "seats": {
+                    "value": {
+                      "ok": true,
+                      "type": "org.seats",
+                      "seats": 3,
+                      "pendingSeats": null,
+                      "paymentUrl": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Boat"
+        ],
+        "summary": "Set organization seats",
+        "description": "Set the number of seats that the organization pays for. Owner only. To add seats, send the new total. The request is safe to repeat: the same total charges nothing more. A higher count charges the organization card the prorated difference at once. If the card fails, the count does not change. A lower count applies at once and gives credit on the next invoices. The count cannot go below the number of members. The organization needs an active plan. Needs an API key with `billing.write` or `account.admin`.",
+        "operationId": "setOrganizationSeats",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "seats"
+                ],
+                "properties": {
+                  "seats": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "The new total number of seats."
+                  }
+                }
+              },
+              "examples": {
+                "five": {
+                  "value": {
+                    "seats": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The organization now pays for this number of seats.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "type": "string",
+                      "examples": [
+                        "org.seats_updated"
+                      ]
+                    },
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "seats": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "examples": {
+                  "updated": {
+                    "value": {
+                      "ok": true,
+                      "type": "org.seats_updated",
+                      "success": true,
+                      "seats": 5
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The card needs a confirmation. Open `paymentUrl` to confirm the payment. The seat count changes when the payment is complete. Read it with `GET /orgs/{org}/seats`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "type": "string",
+                      "examples": [
+                        "org.seats_updated"
+                      ]
+                    },
+                    "pendingSeats": {
+                      "type": "integer"
+                    },
+                    "paymentUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_seats`: `seats` is not a whole number from 1 to 100.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "`org_subscription_required`: the organization has no active plan. `seat_payment_failed`: the card was declined, and the seat count did not change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "`seats_below_members`: the count is below the number of members. `seat_change_in_progress`: another seat change or a pending payment is in progress.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`seat_change_unconfirmed`: Stripe did not confirm the change. Read the seats, then try again.",
             "content": {
               "application/json": {
                 "schema": {
