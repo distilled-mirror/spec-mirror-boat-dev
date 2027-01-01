@@ -443,14 +443,14 @@
               "ok",
               "degraded"
             ],
-            "description": "`degraded` when the machine is alive but Boat cannot fully reach it (for example a firewall rule inside the sandbox blocks the tunnel). The sandbox keeps running."
+            "description": "`degraded` when Boat cannot fully reach the machine (for example a firewall rule inside the sandbox blocks the tunnel, or the machine is off), or when the sandbox is in `error`."
           },
           "healthReason": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Why the sandbox is degraded, or null."
+            "description": "Why the sandbox is degraded, or null. In `error` with no other cause, the text of `error`."
           },
           "healthCode": {
             "type": [
@@ -461,10 +461,11 @@
               "host_disk_full",
               "tunnel_blocked",
               "agent_silent",
+              "unreachable",
               "restoring",
               null
             ],
-            "description": "Only when the request has `include=healthCode`. Structured code for why the sandbox is degraded (`host_disk_full`, `tunnel_blocked`, `agent_silent`, `restoring`), or null when `health` is `ok`."
+            "description": "Only when the request has `include=healthCode`. Structured code for why the sandbox is degraded (`host_disk_full`, `tunnel_blocked`, `agent_silent`, `unreachable`, `restoring`), or null when `health` is `ok` or no code applies."
           },
           "degradedSince": {
             "type": [
@@ -1529,6 +1530,7 @@
                   "host_disk_full",
                   "tunnel_blocked",
                   "agent_silent",
+                  "unreachable",
                   "restoring",
                   null
                 ],
@@ -11382,7 +11384,7 @@
               "retrying",
               "completed"
             ],
-            "description": "What the background purge is doing. The target is already gone from every list, restore and fork once the operation exists. `waiting_for_uploads`: stored data is erased once the last upload URL issued for it expires (`expectedBy`). `retrying`: a transient fault, retried automatically. `completed`: a newer snapshot, a fork or a saved snapshot made from it keeps the data it reads, until that is deleted too."
+            "description": "What the background purge is doing. The target is already gone from every list, restore and fork once the operation exists. `waiting_for_uploads`: the last stored files are erased once the last upload or restore link issued for them expires (`expectedBy`). `retrying`: a transient fault, retried automatically. `completed`: a newer snapshot, a fork or a saved snapshot made from it keeps the data it reads, until that is deleted too."
           },
           "expectedBy": {
             "type": [
@@ -14134,7 +14136,7 @@
           "Boat"
         ],
         "summary": "List webhooks",
-        "description": "Lists account-wide sandbox lifecycle webhook endpoints. Signing secrets are never included.",
+        "description": "Lists the webhook endpoints of your account. Each one gets the lifecycle events of the sandboxes that your account created. Signing secrets are never included.",
         "operationId": "listWebhooks",
         "responses": {
           "200": {
@@ -14157,7 +14159,7 @@
           "Boat"
         ],
         "summary": "Create webhook",
-        "description": "Registers an account-wide endpoint for sandbox lifecycle events. The endpoint must use HTTPS on port 443 and resolve only to public addresses. Redirects are not followed during delivery.\n\nThe signing secret is returned only in this response. An account can register at most 10 unique endpoint URLs.\n",
+        "description": "Registers an endpoint for the lifecycle events of the sandboxes that your account created, in your personal account and in every organization. It does not get the events of the sandboxes that other members of an organization created. The endpoint must use HTTPS on port 443 and resolve only to public addresses. Redirects are not followed during delivery.\n\nThe signing secret is returned only in this response. An account can register at most 10 unique endpoint URLs.\n",
         "operationId": "createWebhook",
         "requestBody": {
           "required": true,
